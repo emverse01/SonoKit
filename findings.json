@@ -1,0 +1,62 @@
+[
+  {
+    "file": "app/src/main/java/com/android/sonokit/ui/MainViewModel.kt",
+    "line": 581,
+    "summary": "disconnectDevice only checks for AirPods4Driver macAddress, failing to disconnect all other driver types",
+    "failure_scenario": "User connects Sony WH-1000XM5 (SonyMdrDriver), then calls disconnectDevice. The condition (driver as? AirPods4Driver)?.macAddress returns null for SonyMdrDriver, so driver.disconnect() is never called. Scanner and repository state update but actual driver remains connected."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/driver/DriverRegistry.kt",
+    "line": 57,
+    "summary": "createAndRegisterDriver existing-driver detection uses 18 redundant as? casts and misses WiredAudioDriver which has no macAddress",
+    "failure_scenario": "WiredAudioDriver uses deviceId \"wired_default\" not macAddress. When createAndRegisterDriver is called with address=\"wired_default\", the check it.deviceId == address on line 75 catches it, but for any Bluetooth driver the 18 as? casts are redundant - all Bluetooth drivers inherit macAddress from a common base or could be checked via a shared interface."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/driver/DriverRegistry.kt",
+    "line": 81,
+    "summary": "createAndRegisterDriver sets active driver to new Bluetooth driver when active is WiredAudioDriver, but unregisterDriver falls back to WiredAudioDriver causing unexpected switching",
+    "failure_scenario": "User has wired headphones connected (WiredAudioDriver active). Connects AirPods - active switches to AirPods. Disconnects AirPods - unregisterDriver sets active to first available driver which is WiredAudioDriver. User expects AirPods to remain selected or explicit selection, not auto-fallback to wired."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/driver/DriverRegistry.kt",
+    "line": 38,
+    "summary": "unregisterDriver sets active driver to first available without checking if list is empty, can set null then immediately overwrite with wired driver on next registration",
+    "failure_scenario": "Last Bluetooth driver unregistered. registeredDrivers only contains WiredAudioDriver. firstOrNull() returns wired driver. If wired is also unregistered (edge case), firstOrNull() returns null, _activeDriver.value = null. Next createAndRegisterDriver sees _activeDriver.value == null and sets new driver as active - but wired driver might still be in registry causing duplicate entries."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/scanner/BluetoothInspector.kt",
+    "line": 87,
+    "summary": "inferDeviceType duplicates DeviceBridgeFactory.createDriver device-type detection logic, causing potential inconsistency between scanner and driver registry",
+    "failure_scenario": "BluetoothInspector.inferDeviceType(\"WH-1000XM5\", \"AA:BB:CC:DD:EE:FF\") returns SONY_MDR. DeviceBridgeFactory.createDriver(\"WH-1000XM5\", \"AA:BB:CC:DD:EE:FF\", null) also returns SONY_MDR - currently consistent. But if one is updated (e.g. new model keywords added) and the other is not, scanner shows SONY_MDR but driver registry creates GENERIC_BLUETOOTH driver, breaking device-specific controls."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/scanner/AudioDeviceScanner.kt",
+    "line": 279,
+    "summary": "refreshDevices defaults bonded Bluetooth devices to CONNECTED state even when they may be disconnected",
+    "failure_scenario": "User pairs Sony headphones but turns them off. refreshDevices runs, finds bonded device, uses existing?.connectionState ?: ConnectionState.CONNECTED. Since no existing metadata, defaults to CONNECTED. UI shows headphones as connected when they are actually off. User tries to control ANC - commands sent to driver but device unreachable."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/driver/DriverRegistry.kt",
+    "line": 44,
+    "summary": "setActiveDriver does not verify driver exists in registeredDrivers before setting as active",
+    "failure_scenario": "Caller passes deviceId \"nonexistent\". registeredDrivers[\"nonexistent\"] returns null. _activeDriver.value = null. UI shows no active driver. Subsequent calls to activeDriver.value?.setAncMode() do nothing silently. No error or warning logged."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/ui/MainViewModel.kt",
+    "line": 114,
+    "summary": "MainViewModel.init registers driver for active/scanned device without checking if already registered, creating duplicate entries on process death/recreation",
+    "failure_scenario": "App process killed, recreated. MainViewModel.init runs, scanner.activeRoutingDevice returns previously connected device. createAndRegisterDriver called again. Existing driver detection in DriverRegistry should catch it (line 57-76), but if deviceId was generated differently (e.g. timestamp-based), duplicate driver registered. Active driver becomes new instance, old instance leaked in registry."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/driver/DriverRegistry.kt",
+    "line": 30,
+    "summary": "registerDriver uses driver.deviceId as key but createAndRegisterDriver generates id from address (or timestamp), potential mismatch if deviceId != address",
+    "failure_scenario": "DeviceBridgeFactory.createDriver generates id = address.ifEmpty { \"device_${System.currentTimeMillis()}\" } (line 99). If address is empty, id is timestamp-based. registerDriver stores with this id. Later createAndRegisterDriver called with same address (now non-empty). existing check compares macAddress (line 57-75) - works. But if called with deviceId (timestamp) as address, macAddress check fails, deviceId check (line 75) passes only if address == deviceId. Inconsistent key strategy."
+  },
+  {
+    "file": "app/src/main/java/com/android/sonokit/scanner/AudioDeviceScanner.kt",
+    "line": 184,
+    "summary": "generateBrandAddress uses hashCode() which can collide and is unstable across JVM runs, causing address instability for brand discovery",
+    "failure_scenario": "User triggers brand discovery for \"Sony WH-1000XM5\". generateBrandAddress returns \"00:11:XX:YY:ZZ:99\" based on hashCode. App restarts, hashCode differs (JVM hashCode not stable across runs). New address generated. Scanner shows duplicate device entry. DriverRegistry creates new driver instead of reusing existing one."
+  }
+]
