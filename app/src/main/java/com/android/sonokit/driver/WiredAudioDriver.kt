@@ -4,6 +4,10 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.util.Log
+import com.android.sonokit.network.Transport
+import com.android.sonokit.network.TransportType
+import com.android.sonokit.network.ConnectionState
+import com.android.sonokit.network.WiredTransport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,6 +23,10 @@ class WiredAudioDriver(
     }
 
     override val deviceType: DeviceType = DeviceType.WIRED
+
+    // Transport abstraction - wired has no transport
+    override val transport: Transport = WiredTransport()
+    override val supportedTransports = listOf<TransportType>()
 
     private val _connectionState = MutableStateFlow(ConnectionState.CONNECTED)
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()

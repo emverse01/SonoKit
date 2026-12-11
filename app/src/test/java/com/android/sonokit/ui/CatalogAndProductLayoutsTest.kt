@@ -10,11 +10,11 @@ import com.android.sonokit.data.repository.AudioDeviceRepository
 import com.android.sonokit.data.repository.EqPresetRepository
 import com.android.sonokit.data.repository.UserPreferencesRepository
 import com.android.sonokit.driver.CodecType
-import com.android.sonokit.driver.ConnectionState
 import com.android.sonokit.driver.DeviceType
 import com.android.sonokit.driver.DriverRegistry
 import com.android.sonokit.driver.ProductCategory
 import com.android.sonokit.dsp.AudioDspEngine
+import com.android.sonokit.network.ConnectionState
 import com.android.sonokit.scanner.AudioDeviceMetadata
 import com.android.sonokit.scanner.AudioDeviceScanner
 import com.android.sonokit.ui.catalog.findMatchingConnectedDeviceForModel
@@ -112,7 +112,7 @@ class CatalogAndProductLayoutsTest {
     @Test
     fun testLiveHardwareVerification() {
         val appleBrand = sampleAudioBrands.first { it.id == "apple" }
-        val airPodsMaxModel = appleBrand.models.first { it.name.startsWith("AirPods Max") }
+        val airPodsMaxModel = appleBrand.models.first { it.name == "AirPods Max (1st Gen)" }
 
         val connectedDev = AudioDeviceMetadata(
             id = "dev_max_1",
@@ -129,6 +129,61 @@ class CatalogAndProductLayoutsTest {
 
         val matchNotFound = findMatchingConnectedDeviceForModel(appleBrand, airPodsMaxModel, emptyList(), Application())
         assertNull(matchNotFound)
+
+        // Ensure AirPods 4 (Base) does NOT falsely match connected AirPods 4 (with ANC)
+        val baseModel = appleBrand.models.first { it.name == "AirPods 4 (Base)" }
+        val ancModel = appleBrand.models.first { it.name == "AirPods 4 (with ANC)" }
+        val connectedAnc = AudioDeviceMetadata(
+            id = "dev_ap4_anc",
+            name = "AirPods 4 (with ANC)",
+            address = "AA:BB:CC:DD:EE:22",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        assertNull(findMatchingConnectedDeviceForModel(appleBrand, baseModel, listOf(connectedAnc), Application()))
+        assertNotNull(findMatchingConnectedDeviceForModel(appleBrand, ancModel, listOf(connectedAnc), Application()))
+
+        // Ensure AirPods Pro 2 does NOT falsely match AirPods Pro (1st Gen), and AirPods Max 2 does NOT match AirPods Max (1st Gen)
+        val pro1Model = appleBrand.models.first { it.name == "AirPods Pro (1st Gen)" }
+        val pro2Model = appleBrand.models.first { it.name == "AirPods Pro 2" }
+        val connectedPro2 = AudioDeviceMetadata(
+            id = "dev_pro2",
+            name = "AirPods Pro 2",
+            address = "AA:BB:CC:DD:EE:33",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        assertNull(findMatchingConnectedDeviceForModel(appleBrand, pro1Model, listOf(connectedPro2), Application()))
+        assertNotNull(findMatchingConnectedDeviceForModel(appleBrand, pro2Model, listOf(connectedPro2), Application()))
+
+        val max2Model = appleBrand.models.first { it.name == "AirPods Max 2" }
+        val connectedMax2 = AudioDeviceMetadata(
+            id = "dev_max2",
+            name = "AirPods Max 2",
+            address = "AA:BB:CC:DD:EE:44",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        assertNull(findMatchingConnectedDeviceForModel(appleBrand, airPodsMaxModel, listOf(connectedMax2), Application()))
+        assertNotNull(findMatchingConnectedDeviceForModel(appleBrand, max2Model, listOf(connectedMax2), Application()))
+
+        // Renamed AirPods should resolve to the hardware-confirmed model via resolvedModelName, and Beats matches Apple (not Crossbeats)
+        val renamedAirPods = AudioDeviceMetadata(
+            id = "dev_renamed",
+            name = "Alex's AirPods",
+            address = "AA:BB:CC:DD:EE:55",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        assertNull(findMatchingConnectedDeviceForModel(appleBrand, pro2Model, listOf(renamedAirPods), Application()))
+        assertNotNull(findMatchingConnectedDeviceForModel(appleBrand, pro2Model, listOf(renamedAirPods), Application(), resolvedModelName = "AirPods Pro 2"))
+        assertTrue(appleBrand.matchesDevice("Beats Studio Pro"))
+        assertFalse(appleBrand.matchesDevice("Crossbeats Torq"))
+        assertFalse(com.android.sonokit.driver.DeviceBridgeFactory.isAppleMacAddress("B8:27:EB:11:22:33"))
     }
 
     @Test
@@ -218,8 +273,8 @@ class CatalogAndProductLayoutsTest {
             assertEquals("Test Device", cleaned)
         }
 
-        // 2. Verify all models in 22 sampleAudioBrands
-        assertEquals(22, sampleAudioBrands.size)
+        // 2. Verify all models in 23 sampleAudioBrands
+        assertEquals(23, sampleAudioBrands.size)
         for (brand in sampleAudioBrands) {
             for (model in brand.models) {
                 for (suffix in suffixes) {

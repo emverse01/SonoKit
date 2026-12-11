@@ -14,13 +14,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.hypot
@@ -39,7 +39,7 @@ class CircularRevealShape(
         density: Density
     ): Outline {
         if (progress <= 0.001f) {
-            return Outline.Generic(Path())
+            return Outline.Rectangle(Rect.Zero)
         }
         if (progress >= 0.999f) {
             return Outline.Rectangle(Rect(0f, 0f, size.width, size.height))
@@ -83,31 +83,33 @@ fun CircularRevealContainer(
 ) {
     var isRendered by remember { mutableStateOf(visible) }
     val animProgress = remember { Animatable(if (visible) 1f else 0f) }
-    val easingCurve = remember { CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f) }
+    val openEasing = remember { CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f) }
+    val closeEasing = remember { CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f) }
+    val closeDurationMs = if (animationDurationMs <= 280) animationDurationMs else 280
 
     LaunchedEffect(visible) {
         if (visible) {
-            isRendered = true
-            animProgress.snapTo(0f)
+            if (!isRendered) {
+                animProgress.snapTo(0f)
+                isRendered = true
+            }
             animProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
                     durationMillis = animationDurationMs,
-                    easing = easingCurve
+                    easing = openEasing
                 )
             )
-        } else {
-            if (isRendered) {
-                animProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = animationDurationMs,
-                        easing = easingCurve
-                    )
+        } else if (isRendered) {
+            animProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = closeDurationMs,
+                    easing = closeEasing
                 )
-                isRendered = false
-                onDismissFinished()
-            }
+            )
+            isRendered = false
+            onDismissFinished()
         }
     }
 
@@ -115,8 +117,11 @@ fun CircularRevealContainer(
         Box(
             modifier = modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    clip = true
+                    shape = CircularRevealShape(animProgress.value, originOffset)
+                }
                 .background(MaterialTheme.colorScheme.background)
-                .clip(CircularRevealShape(animProgress.value, originOffset))
         ) {
             content()
         }

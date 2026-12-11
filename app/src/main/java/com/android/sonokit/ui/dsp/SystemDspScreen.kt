@@ -46,7 +46,8 @@ fun SystemDspScreen(
     onResetBalance: () -> Unit,
     onMasterLimiterToggle: (Boolean) -> Unit,
     onMasterLimiterThresholdChange: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDspEnabledToggle: (Boolean) -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
 
@@ -74,7 +75,10 @@ fun SystemDspScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.GraphicEq,
                             contentDescription = null,
@@ -96,17 +100,35 @@ fun SystemDspScreen(
                         }
                     }
 
-                    AssistChip(
-                        onClick = { },
-                        label = {
-                            Text(
-                                text = "48 kHz High-Res",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                    Switch(
+                        checked = uiState.dspIsEnabled && uiState.dspIsSupported,
+                        enabled = uiState.dspIsSupported,
+                        onCheckedChange = onDspEnabledToggle
                     )
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val statusText = when {
+                    !uiState.dspIsSupported -> uiState.dspErrorMessage ?: "DSP Unsupported on this device"
+                    uiState.dspIsEnabled -> {
+                        val sessions = uiState.dspAttachedSessionIds.sorted().joinToString(", ")
+                            .ifEmpty { "0" }
+                        "DSP Active • Sessions: $sessions • 48 kHz"
+                    }
+                    else -> "DSP Bypassed"
+                }
+
+                AssistChip(
+                    onClick = { },
+                    label = {
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                )
             }
         }
 

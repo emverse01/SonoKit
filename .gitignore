@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+.artifacts/
+*.keystore
+*.jks
+secrets.properties

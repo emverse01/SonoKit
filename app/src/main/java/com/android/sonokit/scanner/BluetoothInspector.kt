@@ -88,9 +88,11 @@ object BluetoothInspector {
         val upperName = deviceName.uppercase()
         val upperAddress = address.uppercase()
         return when {
-            upperName.contains("AIRPODS") || upperAddress.startsWith("70:35:09") || upperAddress.startsWith("F4:0F:24") -> DeviceType.AIRPODS4
-            upperName.contains("WH-1000") || upperName.contains("WF-1000") || upperName.contains("SONY") || upperName.contains("MDR") -> DeviceType.SONY_MDR
-            upperName.contains("BOSE") || upperName.contains("QUIETCOMFORT") || upperName.contains("NC700") -> DeviceType.BOSE
+            upperName.contains("AIRPODS") || Regex("\\bBEATS\\b").containsMatchIn(upperName) ||
+                com.android.sonokit.driver.DeviceBridgeFactory.isAppleMacAddress(upperAddress) -> DeviceType.AIRPODS4
+            upperName.contains("WH-1000") || upperName.contains("WF-1000") || upperName.contains("SONY") || upperName.contains("MDR") || upperName.contains("LINKBUDS") -> DeviceType.SONY_MDR
+            upperName.startsWith("LG ") && listOf("S95", "S90", "S80", "S77", "S75", "S65", "S60", "S40", "SP11", "SP9Y", "SP8Y", "SP7Y", "DSN10", "SN11", "SN10", "SN9Y", "SN8Y", "SK10", "SK9Y").any { upperName.contains(it) } -> DeviceType.LG
+            upperName.contains("BOSE") || upperName.contains("QUIETCOMFORT") || upperName.contains("NC700") || upperName.contains("SOUNDLINK") -> DeviceType.BOSE
             upperName.contains("SAMSUNG") || upperName.contains("GALAXY BUDS") -> DeviceType.SAMSUNG
             upperName.contains("SENNHEISER") || upperName.contains("MOMENTUM") || upperName.contains("ACCENTUM") -> DeviceType.SENNHEISER
             upperName.contains("SOUNDCORE") || upperName.contains("LIBERTY") || upperName.contains("SPACE ONE") -> DeviceType.SOUNDCORE

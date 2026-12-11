@@ -1,5 +1,6 @@
 package com.android.sonokit.ui.dashboard
 
+import com.android.sonokit.network.ConnectionState
 import android.companion.CompanionDeviceManager
 import android.content.Context
 import android.content.Intent
@@ -46,6 +47,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,24 +61,70 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.android.sonokit.driver.ConnectionState
 import com.android.sonokit.scanner.AudioDeviceMetadata
 
 data class BrandCatalogItem(
+    val id: String,
     val name: String,
     val models: String,
     val brandCategory: String
 )
 
 val BRAND_CATALOG = listOf(
-    BrandCatalogItem("Apple", "AirPods 4, AirPods Max, Pro 2", "AAC / AAP"),
-    BrandCatalogItem("Sony", "WH-1000XM5, WF-1000XM5, LinkBuds", "LDAC / RFCOMM"),
-    BrandCatalogItem("Bose", "QuietComfort Ultra, NC700", "AAC / Multi-Point"),
-    BrandCatalogItem("JBL", "Live 660NC, Tune 760NC", "Ambient Aware"),
-    BrandCatalogItem("Sennheiser", "Momentum 4, Accentum", "aptX Adaptive"),
-    BrandCatalogItem("Samsung", "Galaxy Buds2 Pro, Buds3", "SSC / Seamless"),
-    BrandCatalogItem("Soundcore", "Liberty 4, Space Q45", "LDAC Hi-Res"),
-    BrandCatalogItem("Beats", "Studio Pro, Fit Pro", "Apple H1 / AAC")
+    BrandCatalogItem(
+        id = "apple",
+        name = "Apple",
+        models = "AirPods 5 | AirPods 4 (ANC) | AirPods 4 (Base) | AirPods 3 | AirPods 2 | AirPods 1st Gen | AirPods Pro 3 | AirPods Pro 2 | AirPods Pro 1st Gen | AirPods Max 2 | AirPods Max 1st Gen",
+        brandCategory = "AAC / AAP / H1 / H2"
+    ),
+    BrandCatalogItem(
+        id = "sony",
+        name = "Sony",
+        models = "FLAGSHIP: WH-1000XM6, WH-1000XM5, WH-1000XM4, WH-1000XM3, WH-1000XM2, MDR-1000X, WF-1000XM6, WF-1000XM5, WF-1000XM4, WF-1000XM3, WF-1000X, LinkBuds S | MID: WH-CH720N, WH-XB910N, WF-C700N, WF-SP800N | BUDGET: WH-CH520, WH-CH510, WH-XB900N, WF-SP700N, LinkBuds, LinkBuds Open | SPEAKERS: SRS-XB13, ULT Field 7, ULT Field 1",
+        brandCategory = "LDAC / RFCOMM"
+    ),
+    BrandCatalogItem(
+        id = "bose",
+        name = "Bose",
+        models = "QuietComfort Ultra, NC700",
+        brandCategory = "AAC / Multi-Point"
+    ),
+    BrandCatalogItem(
+        id = "jbl",
+        name = "JBL",
+        models = "Live 660NC, Tune 760NC",
+        brandCategory = "Ambient Aware"
+    ),
+    BrandCatalogItem(
+        id = "sennheiser",
+        name = "Sennheiser",
+        models = "Momentum 4, Accentum",
+        brandCategory = "aptX Adaptive"
+    ),
+    BrandCatalogItem(
+        id = "samsung",
+        name = "Samsung",
+        models = "Galaxy Buds2 Pro, Buds3",
+        brandCategory = "SSC / Seamless"
+    ),
+    BrandCatalogItem(
+        id = "soundcore",
+        name = "Soundcore",
+        models = "Liberty 4, Space Q45",
+        brandCategory = "LDAC Hi-Res"
+    ),
+    BrandCatalogItem(
+        id = "beats",
+        name = "Beats",
+        models = "Studio Pro, Fit Pro",
+        brandCategory = "Apple H1 / AAC"
+    ),
+    BrandCatalogItem(
+        id = "lg",
+        name = "LG",
+        models = "S95TR, S90TY, S77S, S75S, S65S, S60TR, S40T, S40Q",
+        brandCategory = "TCP 9741 / AES-256 / LAN"
+    )
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,6 +141,8 @@ fun ConnectDeviceBottomSheet(
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var selectedBrand by remember { mutableStateOf<String?>(null) }
+    var showLgIpDialog by remember { mutableStateOf(false) }
+    var lgIpAddress by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -176,8 +227,13 @@ fun ConnectDeviceBottomSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                selectedBrand = brand.name
-                                onStartScan()
+                                if (brand.name == "LG") {
+                                    showLgIpDialog = true
+                                    lgIpAddress = ""
+                                } else {
+                                    selectedBrand = brand.name
+                                    onStartScan()
+                                }
                             }
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
@@ -191,6 +247,13 @@ fun ConnectDeviceBottomSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (brand.name == "LG") {
+                                Text(
+                                    text = "Tap to enter IP address",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
@@ -284,5 +347,47 @@ fun ConnectDeviceBottomSheet(
                 }
             }
         }
+    }
+
+    // LG Soundbar IP Input Dialog
+    if (showLgIpDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showLgIpDialog = false },
+            title = { Text("Connect LG Soundbar (LAN)") },
+            text = {
+                Column(modifier = Modifier.padding(16.dp).width(300.dp)) {
+                    Text(
+                        text = "Enter the IP address of your LG soundbar.\nFind it in LG ThinQ app or router settings.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedTextField(
+                        value = lgIpAddress,
+                        onValueChange = { lgIpAddress = it },
+                        label = { Text("IP Address (e.g., 192.168.1.100)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (lgIpAddress.isNotBlank()) {
+                            showLgIpDialog = false
+                            onConnectDevice("LG_SOUNDBAR_$lgIpAddress")
+                        }
+                    },
+                    enabled = lgIpAddress.isNotBlank()
+                ) {
+                    Text("Connect")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showLgIpDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

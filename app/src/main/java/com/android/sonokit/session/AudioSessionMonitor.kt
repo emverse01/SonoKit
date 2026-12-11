@@ -5,6 +5,7 @@ import android.media.AudioPlaybackConfiguration
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
+import com.android.sonokit.bluetooth.HiddenApiInit
 import com.android.sonokit.dsp.AudioDspEngine
 import com.android.sonokit.scanner.AudioDeviceMetadata
 import com.android.sonokit.scanner.AudioDeviceScanner
@@ -53,6 +54,7 @@ class AudioSessionMonitor(
 
     private var isMonitoring = false
     private var playbackCallback: AudioManager.AudioPlaybackCallback? = null
+    private var lastActiveSessionIds: Set<Int> = emptySet()
 
     init {
         // Observe scanner's active routing device changes
@@ -64,6 +66,7 @@ class AudioSessionMonitor(
     fun startMonitoring() {
         if (isMonitoring) return
         isMonitoring = true
+        HiddenApiInit.ensureBluetoothExempted()
         Log.i(TAG, "Starting AudioSessionMonitor")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -76,11 +79,27 @@ class AudioSessionMonitor(
                 playbackCallback?.let { cb ->
                     am.registerAudioPlaybackCallback(cb, null)
                 }
+                try {
+                    handlePlaybackConfigChanged(am.activePlaybackConfigurations)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to read initial activePlaybackConfigurations: ${e.message}")
+                }
             }
         }
 
         // Initialize DSP binding with initial session ID if available
         bindDspForCurrentState()
+    }
+
+    fun refreshActiveSessions() {
+        HiddenApiInit.ensureBluetoothExempted()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                handlePlaybackConfigChanged(actualAudioManager?.activePlaybackConfigurations)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to refresh activePlaybackConfigurations: ${e.message}")
+            }
+        }
     }
 
     fun stopMonitoring() {
@@ -110,16 +129,20 @@ class AudioSessionMonitor(
 
     private fun handlePlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>?) {
         if (configs.isNullOrEmpty()) {
+            lastActiveSessionIds = emptySet()
             _sessionState.update { it.copy(isPlaybackActive = false) }
+            dspEngine?.syncActiveSessions(emptySet())
             return
         }
 
+        val activeIds = mutableSetOf<Int>()
         var activeSessionId = _sessionState.value.sessionId
         var hasActivePlayback = false
 
         for (config in configs) {
             val sessionId = extractSessionId(config)
             if (sessionId > 0) {
+                activeIds.add(sessionId)
                 activeSessionId = sessionId
             }
             if (checkPlaybackActive(config)) {
@@ -127,7 +150,9 @@ class AudioSessionMonitor(
             }
         }
 
-        Log.i(TAG, "Audio playback config updated: activeSessionId=$activeSessionId, activePlayback=$hasActivePlayback")
+        lastActiveSessionIds = activeIds
+        Log.i(TAG, "Audio playback config updated: activeSessionIds=$activeIds, primary=$activeSessionId, activePlayback=$hasActivePlayback")
+        dspEngine?.syncActiveSessions(activeIds)
         onAudioSessionChanged(activeSessionId, hasActivePlayback)
     }
 
@@ -191,13 +216,14 @@ class AudioSessionMonitor(
 
         try {
             engine.initializeDsp(currentSessionId)
+            engine.syncActiveSessions(lastActiveSessionIds)
             _sessionState.update {
                 it.copy(
                     isDspBound = true,
                     dspError = null
                 )
             }
-            Log.i(TAG, "Successfully bound AudioDspEngine to session $currentSessionId")
+            Log.i(TAG, "Successfully bound AudioDspEngine to session $currentSessionId (active=$lastActiveSessionIds)")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to bind AudioDspEngine to session $currentSessionId: ${e.message}", e)
             _sessionState.update {

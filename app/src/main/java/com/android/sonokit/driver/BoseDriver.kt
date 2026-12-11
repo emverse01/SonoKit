@@ -1,6 +1,11 @@
 package com.android.sonokit.driver
 
+import android.content.Context
 import android.util.Log
+import com.android.sonokit.network.BluetoothClassicTransport
+import com.android.sonokit.network.ConnectionState
+import com.android.sonokit.network.Transport
+import com.android.sonokit.network.TransportType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,6 +14,7 @@ class BoseDriver(
     override val deviceId: String,
     override val deviceName: String,
     val macAddress: String,
+    private val context: Context
 ) : AudioDeviceDriver {
 
     companion object {
@@ -16,6 +22,10 @@ class BoseDriver(
     }
 
     override val deviceType: DeviceType = DeviceType.BOSE
+
+    // Transport abstraction
+    override val transport: Transport = BluetoothClassicTransport(context, macAddress)
+    override val supportedTransports = listOf(TransportType.BLUETOOTH_CLASSIC)
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()

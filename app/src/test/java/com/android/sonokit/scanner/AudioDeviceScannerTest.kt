@@ -3,8 +3,8 @@ package com.android.sonokit.scanner
 import android.content.Intent
 import com.android.sonokit.driver.BatteryState
 import com.android.sonokit.driver.CodecType
-import com.android.sonokit.driver.ConnectionState
 import com.android.sonokit.driver.DeviceType
+import com.android.sonokit.network.ConnectionState
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

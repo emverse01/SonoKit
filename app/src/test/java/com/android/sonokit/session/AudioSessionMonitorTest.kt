@@ -1,9 +1,9 @@
 package com.android.sonokit.session
 
 import com.android.sonokit.driver.CodecType
-import com.android.sonokit.driver.ConnectionState
 import com.android.sonokit.driver.DeviceType
 import com.android.sonokit.dsp.AudioDspEngine
+import com.android.sonokit.network.ConnectionState
 import com.android.sonokit.scanner.AudioDeviceMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

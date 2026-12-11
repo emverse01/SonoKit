@@ -1,7 +1,9 @@
 package com.android.sonokit.ui.detail
 
+import android.bluetooth.BluetoothAdapter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,8 +24,10 @@ import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,17 +35,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.android.sonokit.driver.AncMode
 import com.android.sonokit.driver.DeviceType
+import com.android.sonokit.driver.LgSoundbarCapabilities
+import com.android.sonokit.driver.LgSoundbarTier
+import com.android.sonokit.driver.SonyMdrCapabilities
+import com.android.sonokit.driver.SonyTier
+import com.android.sonokit.driver.SonyFormFactor
+import com.android.sonokit.driver.SonyBatteryType
+import com.android.sonokit.dsp.SpatialAudioMode
 import com.android.sonokit.scanner.AudioDeviceMetadata
 import com.android.sonokit.ui.SonoKitUiState
+import com.android.sonokit.ui.detail.apple.AppleAirPodsSettingsScreen
 
 @Composable
 fun DeviceDetailPane(
     device: AudioDeviceMetadata?,
     uiState: SonoKitUiState,
+    isDeviceConfigured: Boolean = false,
+    onSaveDevice: (AudioDeviceMetadata) -> Unit = {},
+    onForgetDevice: (AudioDeviceMetadata) -> Unit = {},
     onBackClick: (() -> Unit)? = null,
     onAncModeChange: (AncMode) -> Unit = {},
     onSpatialAudioToggle: (Boolean) -> Unit = {},
@@ -55,11 +71,51 @@ fun DeviceDetailPane(
     onHeadGesturesToggle: (Boolean) -> Unit = {},
     onVolumeSwipeToggle: (Boolean) -> Unit = {},
     onAmbientSliderChange: (Float) -> Unit = {},
+    onPersonalizedVolumeToggle: (Boolean) -> Unit = {},
+    onSleepDetectionToggle: (Boolean) -> Unit = {},
+    onAdaptiveAudioSliderChange: (Float) -> Unit = {},
+    onAutomaticHeadDetectionToggle: (Boolean) -> Unit = {},
+    onStemPressHoldActionsChange: (String, String) -> Unit = { _, _ -> },
+    onListeningModeCycleChange: (Set<AncMode>) -> Unit = {},
+    onOneBudAncToggle: (Boolean) -> Unit = {},
+    onMicrophoneSelectionChange: (String) -> Unit = {},
+    onPressHoldSpeedChange: (String) -> Unit = {},
+    onPressHoldDurationChange: (String) -> Unit = {},
+    onToneVolumeChange: (Int) -> Unit = {},
+    onCaseChargingSoundsToggle: (Boolean) -> Unit = {},
+    onConnectAutomaticallyChange: (Boolean) -> Unit = {},
+    onTriggerVoiceAssistant: () -> Unit = {},
+    onAccommodationToneChange: (String) -> Unit = {},
+    onResetBalance: () -> Unit = {},
+    onOpenAccessibilitySettings: () -> Unit = {},
+    onReconnectAirPodsLink: () -> Unit = {},
+    onBalanceChange: (Float) -> Unit = {},
+    onLimiterToggle: (Boolean) -> Unit = {},
+    onLimiterThresholdChange: (Float) -> Unit = {},
     onSonyLdacToggle: (Boolean) -> Unit = {},
     onSonyAncLevelChange: (Float) -> Unit = {},
     onSonySpeakToChatToggle: (Boolean) -> Unit = {},
     onSonySpeakToChatSensitivityChange: (String) -> Unit = {},
-    onSonyAdaptiveSoundToggle: (Boolean) -> Unit = {},
+    onSonySpeakToChatPauseTimeChange: (String) -> Unit = {},
+    onSonyAdaptiveSoundControlToggle: (Boolean) -> Unit = {},
+    onSonyAdaptiveSoundControlModeChange: (String) -> Unit = {},
+    onSonyWearingDetectionToggle: (Boolean) -> Unit = {},
+    onSonyQuickAttentionToggle: (Boolean) -> Unit = {},
+    onSonyAutoNCOptimizerToggle: (Boolean) -> Unit = {},
+    onSonyDseeToggle: (Boolean) -> Unit = {},
+    onSonyDseeModeChange: (String) -> Unit = {},
+    onSonySpatialSoundModeChange: (String) -> Unit = {},
+    onSonyHeadTrackingToggle: (Boolean) -> Unit = {},
+    onSonyEqPresetChange: (String) -> Unit = {},
+    onSonyMultipointToggle: (Boolean) -> Unit = {},
+    onSonyActiveMultipointDeviceChange: (Int) -> Unit = {},
+    onSonyCodecPriorityChange: (String) -> Unit = {},
+    onSonyButtonMappingChange: (String, String) -> Unit = { _, _ -> },
+    onSonyAutoPowerOffChange: (String) -> Unit = {},
+    onSonyVoiceGuidanceToggle: (Boolean) -> Unit = {},
+    onSonyVoiceGuidanceLanguageChange: (String) -> Unit = {},
+    onSonyNCAlertToggle: (Boolean) -> Unit = {},
+    onSonyWindNoiseReductionToggle: (Boolean) -> Unit = {},
     onBoseQuietModeToggle: (Boolean) -> Unit = {},
     onBoseAncLevelChange: (Float) -> Unit = {},
     onBoseMultiPointToggle: (Boolean) -> Unit = {},
@@ -90,8 +146,89 @@ fun DeviceDetailPane(
     onSpeakerLedModeChange: (String) -> Unit = {},
     onSpeakerGainTrimChange: (Float) -> Unit = {},
     onSpeakerMultiHostToggle: (Boolean) -> Unit = {},
+    onOpenSystemDsp: () -> Unit = {},
+    onDisconnectAirPods: () -> Unit = {},
+    onRenameAirPodsDevice: (String) -> Unit = {},
+    onAirPodsStemCustomActionsChange: (String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onAirPodsCallControlFlippedChange: (Boolean) -> Unit = {},
+    onAirPodsConversationAwarenessDuckConfigChange: (Int, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onAirPodsCustomEqChange: (Boolean, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    onAirPodsStartHeadGestureTest: ((Boolean) -> Unit) -> Unit = {},
+    onAirPodsStopHeadGestureTest: () -> Unit = {},
+    onAirPodsOptimizedChargingToggle: (Boolean) -> Unit = {},
+    onAirPodsVolumeSwipeDurationChange: (String) -> Unit = {},
+    onAirPodsAllowOffListeningModeToggle: (Boolean) -> Unit = {},
+    onOpenSoundSettings: () -> Unit = {},
+    onAirPodsRecheckHeadGesturePermissions: () -> Unit = {},
+    onAirPodsAnnounceCallsToggle: (Boolean) -> Unit = {},
+    onAirPodsToggleCallMicMute: () -> Unit = {},
+    onPlayAirPodsFindMySound: () -> Unit = {},
+    onRefreshAirPodsFindMyLocation: () -> Unit = {},
+    onOpenAirPodsFindMyMap: () -> Unit = {},
+    onSelectAirPodsSpatialAudioMode: (SpatialAudioMode) -> Unit = {},
+    onRecenterAirPodsSpatialAudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    if (device != null && device.deviceType == DeviceType.AIRPODS4) {
+        AppleAirPodsSettingsScreen(
+            device = device,
+            uiState = uiState,
+            isConfigured = isDeviceConfigured,
+            onSaveDevice = { onSaveDevice(device) },
+            onForgetDevice = { onForgetDevice(device) },
+            onBackClick = onBackClick,
+            onReconnectAirPodsLink = onReconnectAirPodsLink,
+            onDisconnectAirPods = onDisconnectAirPods,
+            onRenameDevice = onRenameAirPodsDevice,
+            onAncModeChange = onAncModeChange,
+            onStemPressHoldActionsChange = onStemPressHoldActionsChange,
+            onListeningModeCycleChange = onListeningModeCycleChange,
+            onStemCustomActionsChange = onAirPodsStemCustomActionsChange,
+            onCallControlFlippedChange = onAirPodsCallControlFlippedChange,
+            onDigitalCrownRotationChange = onDigitalCrownRotationChange,
+            onPersonalizedVolumeToggle = onPersonalizedVolumeToggle,
+            onConversationAwarenessToggle = onConversationAwarenessToggle,
+            onConversationAwarenessDuckConfigChange = onAirPodsConversationAwarenessDuckConfigChange,
+            onVoiceIsolationToggle = onVoiceIsolationToggle,
+            onAdaptiveAudioSliderChange = onAdaptiveAudioSliderChange,
+            onCustomEqChange = onAirPodsCustomEqChange,
+            onOpenSystemDsp = onOpenSystemDsp,
+            onSpatialAudioToggle = onSpatialAudioToggle,
+            onHeadTrackingToggle = onHeadTrackingToggle,
+            onBalanceChange = onBalanceChange,
+            onResetBalance = onResetBalance,
+            onInEarDetectionToggle = onInEarDetectionToggle,
+            onAutomaticHeadDetectionToggle = onAutomaticHeadDetectionToggle,
+            onConnectAutomaticallyChange = onConnectAutomaticallyChange,
+            onMicrophoneSelectionChange = onMicrophoneSelectionChange,
+            onSleepDetectionToggle = onSleepDetectionToggle,
+            onHeadGesturesToggle = onHeadGesturesToggle,
+            onStartHeadGestureTest = onAirPodsStartHeadGestureTest,
+            onStopHeadGestureTest = onAirPodsStopHeadGestureTest,
+            onOptimizedChargingToggle = onAirPodsOptimizedChargingToggle,
+            onPressHoldSpeedChange = onPressHoldSpeedChange,
+            onPressHoldDurationChange = onPressHoldDurationChange,
+            onOneBudAncToggle = onOneBudAncToggle,
+            onToneVolumeChange = onToneVolumeChange,
+            onVolumeSwipeToggle = onVolumeSwipeToggle,
+            onVolumeSwipeDurationChange = onAirPodsVolumeSwipeDurationChange,
+            onCaseChargingSoundsToggle = onCaseChargingSoundsToggle,
+            onAllowOffListeningModeToggle = onAirPodsAllowOffListeningModeToggle,
+            onAnnounceCallsToggle = onAirPodsAnnounceCallsToggle,
+            onToggleCallMicMute = onAirPodsToggleCallMicMute,
+            onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+            onOpenSoundSettings = onOpenSoundSettings,
+            onRecheckHeadGesturePermissions = onAirPodsRecheckHeadGesturePermissions,
+            onPlayFindMySound = onPlayAirPodsFindMySound,
+            onRefreshFindMyLocation = onRefreshAirPodsFindMyLocation,
+            onOpenFindMyMap = onOpenAirPodsFindMyMap,
+            onSelectSpatialAudioMode = onSelectAirPodsSpatialAudioMode,
+            onRecenterSpatialAudio = onRecenterAirPodsSpatialAudio,
+            modifier = modifier
+        )
+        return
+    }
+
     val scrollState = rememberScrollState()
 
     Column(
@@ -167,9 +304,41 @@ fun DeviceDetailPane(
                             )
                         }
                     }
+
+                    if (device != null) {
+                        FilledTonalButton(
+                            onClick = {
+                                if (isDeviceConfigured) onForgetDevice(device) else onSaveDevice(device)
+                            },
+                            colors = if (isDeviceConfigured) {
+                                ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            } else {
+                                ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = Color(0xFF1E8E3E),
+                                    contentColor = Color.White
+                                )
+                            },
+                            shape = RoundedCornerShape(24.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isDeviceConfigured) "Forget" else "Save",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
 
                 if (device != null) {
+                    val effectiveHeaderBattery = if (device.deviceType == DeviceType.AIRPODS4) {
+                        uiState.airPodsBatteryStatus ?: device.batteryState
+                    } else {
+                        device.batteryState
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -184,7 +353,7 @@ fun DeviceDetailPane(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            label = { Text(device.batteryState.displayString, style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(effectiveHeaderBattery.displayString, style = MaterialTheme.typography.labelSmall) }
                         )
 
                         device.rssi?.let { rssiVal ->
@@ -292,7 +461,7 @@ fun DeviceDetailPane(
                         onAmbientLevelChange = onSonyAncLevelChange,
                         onHighResAudioToggle = onSonyLdacToggle,
                         onSmartPauseToggle = onInEarDetectionToggle,
-                        onSoundZonesToggle = onSonyAdaptiveSoundToggle
+                        onSoundZonesToggle = onSonyAdaptiveSoundControlToggle
                     )
 
                     DeviceType.JBL_HARMAN, DeviceType.JBL_GALAXY -> JBLHarmanDetailLayout(
@@ -384,76 +553,65 @@ fun DeviceDetailPane(
                         onLowLatencyToggle = onEarbudsGameModeToggle
                     )
 
-                    DeviceType.AIRPODS4 -> {
-                        val modelNameUpper = device?.name?.uppercase() ?: ""
-                        val isBaseModel = modelNameUpper.contains("BASE") || modelNameUpper.contains("AIRPODS 3") || modelNameUpper.contains("AIRPODS 2") || modelNameUpper.contains("1ST GEN")
-                        val isMax = modelNameUpper.contains("MAX")
-                        val isAirPods5 = modelNameUpper.contains("AIRPODS 5")
-                        val isPro3 = modelNameUpper.contains("PRO 3")
-                        val isPro2 = modelNameUpper.contains("PRO 2")
+                    DeviceType.AIRPODS4 -> Unit // Handled edge-to-edge above with AppleAirPodsSettingsScreen
 
-                        val showNoiseCtrl = !isBaseModel
-                        val showConvAwareness = !isBaseModel
-                        val showVoiceIso = isAirPods5 || isPro3
-                        val showLoudSoundRed = isPro2 || isPro3
-                        val showDigiCrown = isMax
-                        val showVolSwipe = !isMax && !modelNameUpper.contains("AIRPODS 3") && !modelNameUpper.contains("AIRPODS 2") && !modelNameUpper.contains("1ST GEN")
-                        val showAmbSlider = isPro3
-
-                        AirPods4DetailLayout(
+                    DeviceType.SONY_MDR -> {
+                        val capabilities = uiState.sonyCapabilities
+                        SonyMdrDetailLayout(
+                            capabilities = capabilities ?: SonyMdrCapabilities(SonyTier.MID_RANGE_ANC, SonyFormFactor.OVER_EAR, SonyBatteryType.SINGLE),
+                            ldacHighRes = uiState.sonyLdacHighRes,
+                            ancLevel = uiState.sonyAncLevel.toInt(),
                             currentAncMode = uiState.ancMode,
-                            isSpatialAudioEnabled = uiState.spatialAudioEnabled,
-                            isHeadTrackingEnabled = uiState.airPodsHeadTracking,
-                            stemSqueezeAction = uiState.airPodsStemSqueezeAction,
-                            conversationAwareness = uiState.airPodsConversationAwareness,
-                            inEarDetection = uiState.airPodsInEarDetection,
-                            leftBattery = device?.batteryState?.leftEarbud,
-                            rightBattery = device?.batteryState?.rightEarbud,
-                            caseBattery = device?.batteryState?.case,
-                            singleBattery = device?.batteryState?.singleBattery,
-                            hardwareModelName = device?.name ?: "AirPods",
-                            voiceIsolationEnabled = uiState.airPodsVoiceIsolation,
-                            loudSoundReductionEnabled = uiState.airPodsLoudSoundReduction,
-                            digitalCrownRotation = uiState.airPodsDigitalCrownRotation,
-                            headGesturesEnabled = uiState.airPodsHeadGestures,
-                            volumeSwipeEnabled = uiState.airPodsVolumeSwipe,
-                            ambientSliderLevel = uiState.airPodsAmbientSlider,
-                            showNoiseControl = showNoiseCtrl,
-                            showConversationAwareness = showConvAwareness,
-                            showVoiceIsolation = showVoiceIso,
-                            showLoudSoundReduction = showLoudSoundRed,
-                            showDigitalCrown = showDigiCrown,
-                            showVolumeSwipe = showVolSwipe,
-                            showAmbientSlider = showAmbSlider,
+                            speakToChatEnabled = uiState.sonySpeakToChat,
+                            speakToChatSensitivity = uiState.sonySpeakToChatSensitivity,
+                            speakToChatPauseTime = uiState.sonySpeakToChatPauseTime,
+                            adaptiveSoundControlEnabled = uiState.sonyAdaptiveSoundControl,
+                            adaptiveSoundControlMode = uiState.sonyAdaptiveSoundControlMode,
+                            wearingDetectionEnabled = uiState.sonyWearingDetection,
+                            quickAttentionEnabled = uiState.sonyQuickAttention,
+                            autoNCOptimizerEnabled = uiState.sonyAutoNCOptimizer,
+                            dseeEnabled = uiState.sonyDseeEnabled,
+                            dseeMode = uiState.sonyDseeMode,
+                            spatialSoundMode = uiState.sonySpatialSoundMode,
+                            headTrackingEnabled = uiState.sonyHeadTracking,
+                            eqPreset = uiState.sonyEqPreset,
+                            multipointEnabled = uiState.sonyMultipointEnabled,
+                            activeMultipointDevice = uiState.sonyActiveMultipointDevice,
+                            codecPriority = uiState.sonyCodecPriority,
+                            buttonLeftAction = uiState.sonyButtonLeftAction,
+                            buttonRightAction = uiState.sonyButtonRightAction,
+                            autoPowerOffTime = uiState.sonyAutoPowerOff,
+                            voiceGuidanceEnabled = uiState.sonyVoiceGuidance,
+                            voiceGuidanceLanguage = uiState.sonyVoiceGuidanceLanguage,
+                            ncAlertEnabled = uiState.sonyNCAlert,
+                            windNoiseReductionEnabled = uiState.sonyWindNoiseReduction,
+                            onLdacToggle = onSonyLdacToggle,
+                            onAncLevelChange = { level -> onSonyAncLevelChange(level.toFloat()) },
                             onAncModeChange = onAncModeChange,
-                            onSpatialAudioToggle = onSpatialAudioToggle,
-                            onHeadTrackingToggle = onHeadTrackingToggle,
-                            onStemSqueezeActionChange = onStemSqueezeActionChange,
-                            onConversationAwarenessToggle = onConversationAwarenessToggle,
-                            onInEarDetectionToggle = onInEarDetectionToggle,
-                            onVoiceIsolationToggle = onVoiceIsolationToggle,
-                            onLoudSoundReductionToggle = onLoudSoundReductionToggle,
-                            onDigitalCrownRotationChange = onDigitalCrownRotationChange,
-                            onHeadGesturesToggle = onHeadGesturesToggle,
-                            onVolumeSwipeToggle = onVolumeSwipeToggle,
-                            onAmbientSliderChange = onAmbientSliderChange
+                            onSpeakToChatToggle = onSonySpeakToChatToggle,
+                            onSpeakToChatSensitivityChange = onSonySpeakToChatSensitivityChange,
+                            onSpeakToChatPauseTimeChange = onSonySpeakToChatPauseTimeChange,
+                            onAdaptiveSoundControlToggle = onSonyAdaptiveSoundControlToggle,
+                            onAdaptiveSoundControlModeChange = onSonyAdaptiveSoundControlModeChange,
+                            onWearingDetectionToggle = onSonyWearingDetectionToggle,
+                            onQuickAttentionToggle = onSonyQuickAttentionToggle,
+                            onAutoNCOptimizerToggle = onSonyAutoNCOptimizerToggle,
+                            onDseeToggle = onSonyDseeToggle,
+                            onDseeModeChange = onSonyDseeModeChange,
+                            onSpatialSoundModeChange = onSonySpatialSoundModeChange,
+                            onHeadTrackingToggle = onSonyHeadTrackingToggle,
+                            onEqPresetChange = onSonyEqPresetChange,
+                            onMultipointToggle = onSonyMultipointToggle,
+                            onActiveMultipointDeviceChange = onSonyActiveMultipointDeviceChange,
+                            onCodecPriorityChange = onSonyCodecPriorityChange,
+                            onButtonMappingChange = onSonyButtonMappingChange,
+                            onAutoPowerOffChange = onSonyAutoPowerOffChange,
+                            onVoiceGuidanceToggle = onSonyVoiceGuidanceToggle,
+                            onVoiceGuidanceLanguageChange = onSonyVoiceGuidanceLanguageChange,
+                            onNCAlertToggle = onSonyNCAlertToggle,
+                            onWindNoiseReductionToggle = onSonyWindNoiseReductionToggle
                         )
                     }
-
-                    DeviceType.SONY_MDR -> SonyMdrDetailLayout(
-                        ldacHighRes = uiState.sonyLdacHighRes,
-                        ancLevel = uiState.sonyAncLevel,
-                        speakToChat = uiState.sonySpeakToChat,
-                        speakToChatSensitivity = uiState.sonySpeakToChatSensitivity,
-                        adaptiveSoundControl = uiState.sonyAdaptiveSoundControl,
-                        currentAncMode = uiState.ancMode,
-                        onLdacToggle = onSonyLdacToggle,
-                        onAncLevelChange = onSonyAncLevelChange,
-                        onSpeakToChatToggle = onSonySpeakToChatToggle,
-                        onSpeakToChatSensitivityChange = onSonySpeakToChatSensitivityChange,
-                        onAdaptiveSoundToggle = onSonyAdaptiveSoundToggle,
-                        onAncModeChange = onAncModeChange
-                    )
 
                     DeviceType.BOSE -> BoseDetailLayout(
                         quietMode = uiState.boseQuietMode,
@@ -464,44 +622,186 @@ fun DeviceDetailPane(
                         onMultiPointToggle = onBoseMultiPointToggle
                     )
 
-                    DeviceType.BOAT -> BoatDetailLayout(
-                        beastMode = uiState.boatBeastMode,
-                        enxMode = uiState.boatEnxMode,
-                        currentAncMode = uiState.ancMode,
-                        leftBattery = device.batteryState.leftEarbud,
-                        rightBattery = device.batteryState.rightEarbud,
-                        caseBattery = device.batteryState.case,
-                        singleBattery = device.batteryState.singleBattery,
-                        onBeastModeToggle = onBoatBeastModeToggle,
-                        onEnxModeToggle = onBoatEnxModeToggle,
-                        onAncModeChange = onAncModeChange
-                    )
+                    DeviceType.BOAT -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        BoatDetailLayout(
+                            beastMode = uiState.boatBeastMode,
+                            enxMode = uiState.boatEnxMode,
+                            currentAncMode = uiState.ancMode,
+                            leftBattery = device.batteryState.leftEarbud,
+                            rightBattery = device.batteryState.rightEarbud,
+                            caseBattery = device.batteryState.case,
+                            singleBattery = device.batteryState.singleBattery,
+                            onBeastModeToggle = onBoatBeastModeToggle,
+                            onEnxModeToggle = onBoatEnxModeToggle,
+                            onAncModeChange = onAncModeChange
+                        )
+                        AudioTuningUniversalDspModule(
+                            isHardwareEq = false,
+                            audioBalance = uiState.audioBalance,
+                            masterLimiterEnabled = uiState.masterLimiterEnabled,
+                            masterLimiterThreshold = uiState.masterLimiterThreshold,
+                            onHardwareEqToggle = { onOpenSystemDsp() },
+                            onBalanceChange = onBalanceChange,
+                            onLimiterToggle = onLimiterToggle,
+                            onLimiterThresholdChange = onLimiterThresholdChange
+                        )
+                    }
 
-                    DeviceType.NOISE -> NoiseDetailLayout(
-                        hyperSyncConnected = uiState.noiseHyperSync,
-                        quadMicEnc = uiState.noiseQuadMicEnc,
-                        gamingMode = uiState.noiseGamingMode,
-                        batteryState = device.batteryState,
-                        onQuadMicEncToggle = onNoiseQuadMicEncToggle,
-                        onGamingModeToggle = onNoiseGamingModeToggle
-                    )
+                    DeviceType.NOISE -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        NoiseDetailLayout(
+                            hyperSyncConnected = uiState.noiseHyperSync,
+                            quadMicEnc = uiState.noiseQuadMicEnc,
+                            gamingMode = uiState.noiseGamingMode,
+                            batteryState = device.batteryState,
+                            onQuadMicEncToggle = onNoiseQuadMicEncToggle,
+                            onGamingModeToggle = onNoiseGamingModeToggle
+                        )
+                        AudioTuningUniversalDspModule(
+                            isHardwareEq = false,
+                            audioBalance = uiState.audioBalance,
+                            masterLimiterEnabled = uiState.masterLimiterEnabled,
+                            masterLimiterThreshold = uiState.masterLimiterThreshold,
+                            onHardwareEqToggle = { onOpenSystemDsp() },
+                            onBalanceChange = onBalanceChange,
+                            onLimiterToggle = onLimiterToggle,
+                            onLimiterThresholdChange = onLimiterThresholdChange
+                        )
+                    }
 
-                    DeviceType.BOULT -> BoultDetailLayout(
-                        combatMode = uiState.boultCombatMode,
-                        zenEnc = uiState.boultZenEnc,
-                        batteryState = device.batteryState,
-                        onCombatModeToggle = onBoultCombatModeToggle,
-                        onZenEncToggle = onBoultZenEncToggle
-                    )
+                    DeviceType.BOULT -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        BoultDetailLayout(
+                            combatMode = uiState.boultCombatMode,
+                            zenEnc = uiState.boultZenEnc,
+                            batteryState = device.batteryState,
+                            onCombatModeToggle = onBoultCombatModeToggle,
+                            onZenEncToggle = onBoultZenEncToggle
+                        )
+                        AudioTuningUniversalDspModule(
+                            isHardwareEq = false,
+                            audioBalance = uiState.audioBalance,
+                            masterLimiterEnabled = uiState.masterLimiterEnabled,
+                            masterLimiterThreshold = uiState.masterLimiterThreshold,
+                            onHardwareEqToggle = { onOpenSystemDsp() },
+                            onBalanceChange = onBalanceChange,
+                            onLimiterToggle = onLimiterToggle,
+                            onLimiterThresholdChange = onLimiterThresholdChange
+                        )
+                    }
 
-                    DeviceType.INDIAN_BRAND -> IndianBrandDetailLayout(
-                        device = device,
-                        lowLatency = uiState.indianBrandLowLatency,
-                        encEnabled = uiState.indianBrandEnc,
-                        batteryState = device.batteryState,
-                        onLowLatencyToggle = onIndianBrandLowLatencyToggle,
-                        onEncToggle = onIndianBrandEncToggle
-                    )
+                    DeviceType.INDIAN_BRAND -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        IndianBrandDetailLayout(
+                            device = device,
+                            lowLatency = uiState.indianBrandLowLatency,
+                            encEnabled = uiState.indianBrandEnc,
+                            batteryState = device.batteryState,
+                            onLowLatencyToggle = onIndianBrandLowLatencyToggle,
+                            onEncToggle = onIndianBrandEncToggle
+                        )
+                        AudioTuningUniversalDspModule(
+                            isHardwareEq = false,
+                            audioBalance = uiState.audioBalance,
+                            masterLimiterEnabled = uiState.masterLimiterEnabled,
+                            masterLimiterThreshold = uiState.masterLimiterThreshold,
+                            onHardwareEqToggle = { onOpenSystemDsp() },
+                            onBalanceChange = onBalanceChange,
+                            onLimiterToggle = onLimiterToggle,
+                            onLimiterThresholdChange = onLimiterThresholdChange
+                        )
+                    }
+
+                    DeviceType.LG -> {
+                        val isBluetoothSoundbar = BluetoothAdapter.checkBluetoothAddress(device.address)
+                        if (isBluetoothSoundbar) {
+                            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                HeaderTelemetryCard(
+                                    batteryState = device.batteryState,
+                                    activeCodec = device.activeCodec
+                                )
+                                Card(
+                                    shape = RoundedCornerShape(24.dp),
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Bluetooth Audio Mode (${device.connectionState.name})",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "LG ThinQ soundbar remote features require a Wi-Fi/LAN IP address. Over Bluetooth Classic, SonoKit applies OS 31-Band PEQ, L/R Balance, and Master Limiter directly to the audio stream.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                AudioTuningUniversalDspModule(
+                                    isHardwareEq = false,
+                                    audioBalance = uiState.audioBalance,
+                                    masterLimiterEnabled = uiState.masterLimiterEnabled,
+                                    masterLimiterThreshold = uiState.masterLimiterThreshold,
+                                    onHardwareEqToggle = { onOpenSystemDsp() },
+                                    onBalanceChange = onBalanceChange,
+                                    onLimiterToggle = onLimiterToggle,
+                                    onLimiterThresholdChange = onLimiterThresholdChange
+                                )
+                            }
+                        } else {
+                            val capabilities = LgSoundbarCapabilities(LgSoundbarTier.ENTRY_2024)
+                            LgSoundbarControlLayout(
+                                capabilities = capabilities,
+                                volume = uiState.sonyAncLevel.toInt(),
+                                muted = false,
+                                currentInput = "HDMI",
+                                currentEqPreset = "Standard",
+                                nightMode = false,
+                                wooferLevel = 0,
+                                avSync = 0,
+                                rearLevel = 0,
+                                topLevel = 0,
+                                centerLevel = 0,
+                                avc = false,
+                                drc = false,
+                                neuralX = false,
+                                autoPower = true,
+                                autoDisplay = true,
+                                btStandby = false,
+                                btRestrict = false,
+                                sleepTimer = 0,
+                                deviceName = device.name,
+                                powerOn = true,
+                                aiCalibrationRunning = false,
+                                firmwareVersion = "Unknown",
+                                modelName = device.name,
+                                onVolumeChange = {},
+                                onMuteToggle = {},
+                                onInputChange = {},
+                                onEqPresetChange = {},
+                                onNightModeToggle = {},
+                                onWooferLevelChange = {},
+                                onAVSyncChange = {},
+                                onRearLevelChange = {},
+                                onTopLevelChange = {},
+                                onCenterLevelChange = {},
+                                onAVCToggle = {},
+                                onDRCToggle = {},
+                                onNeuralXToggle = {},
+                                onAutoPowerToggle = {},
+                                onAutoDisplayToggle = {},
+                                onBTStandbyToggle = {},
+                                onBTRestrictToggle = {},
+                                onSleepTimerChange = {},
+                                onDeviceNameChange = {},
+                                onPowerToggle = {},
+                                onAICalibrationTrigger = {}
+                            )
+                        }
+                    }
 
                     DeviceType.GENERIC_BLUETOOTH, DeviceType.WIRED -> Column(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -510,35 +810,15 @@ fun DeviceDetailPane(
                             batteryState = device.batteryState,
                             activeCodec = device.activeCodec
                         )
-                        NoiseControlModule(
-                            currentAncMode = uiState.ancMode,
-                            ambientLevel = uiState.sonyAncLevel,
-                            onAncModeChange = onAncModeChange,
-                            onAmbientLevelChange = onSonyAncLevelChange
-                        )
-                        SmartHardwareToggles(
-                            inEarDetection = uiState.airPodsInEarDetection,
-                            conversationAwareness = uiState.airPodsConversationAwareness,
-                            headGestures = uiState.airPodsHeadTracking,
-                            lowLatency = uiState.earbudsGameMode,
-                            multiPoint = uiState.boseMultiPointEnabled,
-                            ledIndicator = true,
-                            onInEarDetectionToggle = onInEarDetectionToggle,
-                            onConversationAwarenessToggle = onConversationAwarenessToggle,
-                            onHeadGesturesToggle = onHeadTrackingToggle,
-                            onLowLatencyToggle = onEarbudsGameModeToggle,
-                            onMultiPointToggle = onBoseMultiPointToggle,
-                            onLedIndicatorToggle = {}
-                        )
                         AudioTuningUniversalDspModule(
                             isHardwareEq = false,
                             audioBalance = uiState.audioBalance,
                             masterLimiterEnabled = uiState.masterLimiterEnabled,
                             masterLimiterThreshold = uiState.masterLimiterThreshold,
-                            onHardwareEqToggle = {},
-                            onBalanceChange = {},
-                            onLimiterToggle = {},
-                            onLimiterThresholdChange = {}
+                            onHardwareEqToggle = { onOpenSystemDsp() },
+                            onBalanceChange = onBalanceChange,
+                            onLimiterToggle = onLimiterToggle,
+                            onLimiterThresholdChange = onLimiterThresholdChange
                         )
                     }
                 }

@@ -1,11 +1,18 @@
 package com.android.sonokit.dsp
 
+enum class SpatialAudioMode {
+    OFF,
+    FIXED,
+    HEAD_TRACKED
+}
+
 data class DspState(
     val isSupported: Boolean = true,
     val isEnabled: Boolean = true,
     val audioSessionId: Int = 0,
     val isFallbackMode: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val spatialAudioMode: SpatialAudioMode = SpatialAudioMode.OFF
 )
 
 data class LimiterConfig(

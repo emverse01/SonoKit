@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
+import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -55,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.android.sonokit.driver.AppleAirPodsDriver
+import com.android.sonokit.driver.AppleModelSpec
 import com.android.sonokit.driver.DeviceModel
 import com.android.sonokit.driver.ProductCategory
 import com.android.sonokit.scanner.AudioDeviceMetadata
@@ -71,6 +76,7 @@ fun BrandDevicesScreen(
     onBackClick: () -> Unit,
     onConnectedDeviceSelected: (AudioDeviceMetadata) -> Unit = {},
     discoveredDevices: List<AudioDeviceMetadata> = emptyList(),
+    activeAppleModelSpec: AppleModelSpec? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -84,6 +90,10 @@ fun BrandDevicesScreen(
 
     val filteredModels = remember(searchQuery, activeCategory, brand) {
         brand.modelsForCategory(activeCategory, searchQuery)
+    }
+
+    val matchedBrandDevice = remember(discoveredDevices, brand) {
+        findMatchingConnectedDevice(brand, discoveredDevices, context)
     }
 
     Scaffold(
@@ -207,6 +217,80 @@ fun BrandDevicesScreen(
                 }
             }
 
+            // Live Connected Brand Hardware Banner
+            matchedBrandDevice?.let { connected ->
+                val resolvedSpec = if (brand.id == "apple") {
+                    activeAppleModelSpec?.takeIf { it.modelId != 0 }
+                        ?: AppleAirPodsDriver.inferModelFromDeviceName(connected.name)
+                } else null
+                Card(
+                    onClick = { onConnectedDeviceSelected(connected) },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BluetoothConnected,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Connected • ${connected.name}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                val detailText = buildString {
+                                    if (resolvedSpec != null) {
+                                        append("${resolvedSpec.chipset} • ${resolvedSpec.name}")
+                                    } else {
+                                        append(connected.activeCodec.name)
+                                    }
+                                    append(" • ${connected.batteryState.displayString}")
+                                }
+                                Text(
+                                    text = detailText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { onConnectedDeviceSelected(connected) },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Text(
+                                text = "Open Controls",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
             // Models List under Selected Brand
             if (filteredModels.isEmpty()) {
                 Box(
@@ -236,17 +320,37 @@ fun BrandDevicesScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(filteredModels, key = { it.name }) { model ->
+                        val resolvedModelName = if (brand.id == "apple") {
+                            activeAppleModelSpec?.takeIf { it.modelId != 0 }?.name
+                        } else null
+                        val matchedForModel = remember(discoveredDevices, model.name, resolvedModelName) {
+                            findMatchingConnectedDeviceForModel(
+                                brand = brand,
+                                model = model,
+                                devices = discoveredDevices,
+                                context = context,
+                                resolvedModelName = resolvedModelName
+                            )
+                        }
+                        val specSubtitle = remember(brand.id, model.name) {
+                            if (brand.id == "apple") {
+                                val spec = AppleAirPodsDriver.inferModelFromDeviceName(model.name)
+                                buildList {
+                                    add("${spec.chipset} Chip")
+                                    if (spec.supportsAnc) add("ANC")
+                                    if (spec.supportsAdaptive) add("Adaptive")
+                                    if (spec.supportsConversationAwareness) add("Conv. Awareness")
+                                    if (spec.supportsSpatialAudio) add("Spatial")
+                                }.joinToString(" • ")
+                            } else null
+                        }
                         ModelListItem(
                             model = model,
+                            isConnected = matchedForModel != null,
+                            subtitle = specSubtitle,
                             onClick = {
-                                val matchingDevice = findMatchingConnectedDeviceForModel(
-                                    brand = brand,
-                                    model = model,
-                                    devices = discoveredDevices,
-                                    context = context
-                                )
-                                if (matchingDevice != null) {
-                                    onConnectedDeviceSelected(matchingDevice)
+                                if (matchedForModel != null) {
+                                    onConnectedDeviceSelected(matchedForModel)
                                 } else {
                                     unassignedAlert = Pair(brand, model)
                                 }

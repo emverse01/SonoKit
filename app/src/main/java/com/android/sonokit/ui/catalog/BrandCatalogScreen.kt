@@ -1,5 +1,6 @@
 package com.android.sonokit.ui.catalog
 
+import com.android.sonokit.network.ConnectionState
 import android.content.Context
 import android.media.AudioManager
 import android.provider.Settings
@@ -10,7 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +45,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,22 +68,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.android.sonokit.driver.ConnectionState
+import com.android.sonokit.R
+import com.android.sonokit.driver.AppleModelSpec
 import com.android.sonokit.driver.DeviceModel
 import com.android.sonokit.driver.ProductCategory
 import com.android.sonokit.scanner.AudioDeviceMetadata
@@ -99,7 +90,11 @@ data class BrandItem(
 ) {
     fun matchesDevice(deviceName: String): Boolean {
         val upperName = deviceName.uppercase()
-        return keywords.any { keyword -> upperName.contains(keyword) } || upperName.contains(name.uppercase())
+        if (keywords.any { keyword -> upperName.contains(keyword) } || upperName.contains(name.uppercase())) {
+            return true
+        }
+        // Apple owns Beats; match whole-word "BEATS" without matching "Crossbeats"
+        return id == "apple" && Regex("\\bBEATS\\b").containsMatchIn(upperName)
     }
 
     fun modelsForCategory(category: ProductCategory, query: String = ""): List<DeviceModel> {
@@ -121,7 +116,7 @@ val sampleAudioBrands = listOf(
         models = listOf(
             DeviceModel("AirPods 5", ProductCategory.EARBUDS, listOf("AIRPODS 5")),
             DeviceModel("AirPods 4 (with ANC)", ProductCategory.EARBUDS, listOf("AIRPODS 4 ANC", "AIRPODS 4 (WITH ANC)")),
-            DeviceModel("AirPods 4 (Base)", ProductCategory.EARBUDS, listOf("AIRPODS 4 BASE", "AIRPODS 4")),
+            DeviceModel("AirPods 4 (Base)", ProductCategory.EARBUDS, listOf("AIRPODS 4 BASE", "AIRPODS 4 (BASE)")),
             DeviceModel("AirPods 3", ProductCategory.EARBUDS, listOf("AIRPODS 3")),
             DeviceModel("AirPods 2", ProductCategory.EARBUDS, listOf("AIRPODS 2")),
             DeviceModel("AirPods (1st Gen)", ProductCategory.EARBUDS, listOf("AIRPODS 1ST GEN", "AIRPODS (1ST GEN)")),
@@ -138,12 +133,39 @@ val sampleAudioBrands = listOf(
         id = "sony",
         name = "Sony",
         icon = Icons.Rounded.Headphones,
-        keywords = listOf("SONY", "WH-1000", "WF-1000", "LINKBUDS", "MDR", "SRS-XB", "ULT FIELD"),
+        keywords = listOf("SONY", "WH-1000", "WF-1000", "LINKBUDS", "MDR", "SRS-XB", "ULT FIELD", "WH-CH", "WH-XB", "WF-C", "WF-SP"),
         models = listOf(
+            // FLAGSHIP TWS
+            DeviceModel("WF-1000XM6", ProductCategory.EARBUDS, listOf("WF-1000XM6", "WF1000XM6")),
             DeviceModel("WF-1000XM5", ProductCategory.EARBUDS, listOf("WF-1000XM5", "WF1000XM5")),
+            DeviceModel("WF-1000XM4", ProductCategory.EARBUDS, listOf("WF-1000XM4", "WF1000XM4")),
+            DeviceModel("WF-1000XM3", ProductCategory.EARBUDS, listOf("WF-1000XM3", "WF1000XM3")),
+            DeviceModel("WF-1000X", ProductCategory.EARBUDS, listOf("WF-1000X", "WF1000X")),
+            // FLAGSHIP OVER-EAR
+            DeviceModel("WH-1000XM6", ProductCategory.HEADPHONES, listOf("WH-1000XM6", "WH1000XM6")),
             DeviceModel("WH-1000XM5", ProductCategory.HEADPHONES, listOf("WH-1000XM5", "WH1000XM5")),
+            DeviceModel("WH-1000XM4", ProductCategory.HEADPHONES, listOf("WH-1000XM4", "WH1000XM4")),
+            DeviceModel("WH-1000XM3", ProductCategory.HEADPHONES, listOf("WH-1000XM3", "WH1000XM3")),
+            DeviceModel("WH-1000XM2", ProductCategory.HEADPHONES, listOf("WH-1000XM2", "WH1000XM2")),
+            DeviceModel("MDR-1000X", ProductCategory.HEADPHONES, listOf("MDR-1000X", "MDR1000X")),
+            // MID-RANGE OVER-EAR
+            DeviceModel("WH-CH720N", ProductCategory.HEADPHONES, listOf("WH-CH720N", "WHCH720N")),
+            DeviceModel("WH-XB910N", ProductCategory.HEADPHONES, listOf("WH-XB910N", "WHXB910N")),
+            DeviceModel("WH-XB900N", ProductCategory.HEADPHONES, listOf("WH-XB900N", "WHXB900N")),
+            DeviceModel("WH-CH520", ProductCategory.HEADPHONES, listOf("WH-CH520", "WHCH520")),
+            DeviceModel("WH-CH510", ProductCategory.HEADPHONES, listOf("WH-CH510", "WHCH510")),
+            // MID-RANGE TWS
+            DeviceModel("WF-C700N", ProductCategory.EARBUDS, listOf("WF-C700N", "WFC700N")),
+            DeviceModel("WF-SP800N", ProductCategory.EARBUDS, listOf("WF-SP800N", "WFSP800N")),
+            DeviceModel("WF-SP700N", ProductCategory.EARBUDS, listOf("WF-SP700N", "WFSP700N")),
+            // LINKBUDS SERIES
+            DeviceModel("LinkBuds S", ProductCategory.EARBUDS, listOf("LINKBUDS S", "LINKBUDSS")),
+            DeviceModel("LinkBuds", ProductCategory.EARBUDS, listOf("LINKBUDS", "LINKBUD")),
+            DeviceModel("LinkBuds Open", ProductCategory.EARBUDS, listOf("LINKBUDS OPEN", "LINKBUD OPEN")),
+            // SPEAKERS
             DeviceModel("SRS-XB13", ProductCategory.SPEAKERS, listOf("SRS-XB13", "SRSXB13")),
-            DeviceModel("ULT Field 7", ProductCategory.SPEAKERS, listOf("ULT FIELD 7", "ULT FIELD"))
+            DeviceModel("ULT Field 7", ProductCategory.SPEAKERS, listOf("ULT FIELD 7", "ULT FIELD")),
+            DeviceModel("ULT Field 1", ProductCategory.SPEAKERS, listOf("ULT FIELD 1", "ULT FIELD1"))
         )
     ),
 
@@ -211,6 +233,46 @@ val sampleAudioBrands = listOf(
             DeviceModel("JBL Flip 6", ProductCategory.SPEAKERS, listOf("JBL FLIP 6", "FLIP 6")),
             DeviceModel("JBL Charge 5", ProductCategory.SPEAKERS, listOf("JBL CHARGE 5", "CHARGE 5")),
             DeviceModel("JBL Go 3", ProductCategory.SPEAKERS, listOf("JBL GO 3", "JBL GO", "GO 3"))
+        )
+    ),
+
+    // LG - TWS, Neckbands, Speakers, Soundbars, Home Theaters
+    BrandItem(
+        id = "lg",
+        name = "LG",
+        icon = Icons.Rounded.Speaker,
+        keywords = listOf("LG", "TONE", "FREE", "HBS-", "FN", "T90", "S40", "SPK", "XBOOM", "SN", "DS", "SP"),
+        models = listOf(
+            // TWS Earbuds
+            DeviceModel("LG Tone Free T90", ProductCategory.EARBUDS, listOf("TONE FREE T90", "T90")),
+            DeviceModel("LG Tone Free TF8Q", ProductCategory.EARBUDS, listOf("TONE FREE TF8Q", "TF8Q")),
+            DeviceModel("LG Tone Free TF7Q", ProductCategory.EARBUDS, listOf("TONE FREE TF7Q", "TF7Q")),
+            DeviceModel("LG Tone Free FP9", ProductCategory.EARBUDS, listOf("TONE FREE FP9", "FP9")),
+            DeviceModel("LG Tone Free FP8", ProductCategory.EARBUDS, listOf("TONE FREE FP8", "FP8")),
+            DeviceModel("LG Tone Free FP5", ProductCategory.EARBUDS, listOf("TONE FREE FP5", "FP5")),
+            // Neckbands
+            DeviceModel("LG Tone Flex XL7", ProductCategory.HEADPHONES, listOf("TONE FLEX XL7", "XL7")),
+            DeviceModel("LG Tone Free FN7", ProductCategory.HEADPHONES, listOf("TONE FREE FN7", "FN7")),
+            DeviceModel("LG Tone Free FN6", ProductCategory.HEADPHONES, listOf("TONE FREE FN6", "FN6")),
+            DeviceModel("LG Tone Free HBS-FN4", ProductCategory.HEADPHONES, listOf("HBS-FN4", "HBS FN4")),
+            DeviceModel("LG Tone Pro HBS-1100", ProductCategory.HEADPHONES, listOf("HBS-1100", "HBS 1100")),
+            DeviceModel("LG Tone Active HBS-A100", ProductCategory.HEADPHONES, listOf("HBS-A100", "HBS A100")),
+            // Party Speakers / XBOOM
+            DeviceModel("LG XBOOM 360 XO3Q", ProductCategory.SPEAKERS, listOf("XBOOM 360 XO3Q", "XO3Q", "XBOOM 360")),
+            DeviceModel("LG XBOOM Go XG9Q", ProductCategory.SPEAKERS, listOf("XBOOM GO XG9Q", "XG9Q")),
+            DeviceModel("LG XBOOM Go XG7Q", ProductCategory.SPEAKERS, listOf("XBOOM GO XG7Q", "XG7Q")),
+            DeviceModel("LG XBOOM RL9Q", ProductCategory.SPEAKERS, listOf("XBOOM RL9Q", "RL9Q")),
+            DeviceModel("LG XBOOM XL7S", ProductCategory.SPEAKERS, listOf("XBOOM XL7S", "XL7S")),
+            // Soundbars
+            DeviceModel("LG S95TR", ProductCategory.SPEAKERS, listOf("S95TR", "LG S95TR")),
+            DeviceModel("LG S90TY", ProductCategory.SPEAKERS, listOf("S90TY", "LG S90TY")),
+            DeviceModel("LG S77S", ProductCategory.SPEAKERS, listOf("S77S", "LG S77S")),
+            DeviceModel("LG S60TR", ProductCategory.SPEAKERS, listOf("S60TR", "LG S60TR")),
+            DeviceModel("LG S40T (5E)", ProductCategory.SPEAKERS, listOf("S40T", "S40T 5E", "LG S40T")),
+            DeviceModel("LG S40Q", ProductCategory.SPEAKERS, listOf("S40Q", "LG S40Q")),
+            // Home Theater Systems
+            DeviceModel("LG DH900", ProductCategory.SPEAKERS, listOf("DH900", "LG DH900")),
+            DeviceModel("LG LHB675N", ProductCategory.SPEAKERS, listOf("LHB675N", "LG LHB675N"))
         )
     ),
 
@@ -449,70 +511,117 @@ val sampleAudioBrands = listOf(
  * Checks connected devices in the scanned devices list, active AudioManager output devices,
  * and bonded Bluetooth devices to see if any connected device matches the specified brand or model keywords.
  */
+private fun modelMatchScore(model: DeviceModel, deviceName: String): Int {
+    val upperName = deviceName.uppercase()
+    var best = 0
+    for (kw in model.keywords) {
+        if (upperName.contains(kw) && kw.length > best) best = kw.length
+    }
+    val upperClean = model.cleanName.uppercase()
+    if (upperName.contains(upperClean) && upperClean.length > best) best = upperClean.length
+    val upperFull = model.name.uppercase()
+    if (upperName.contains(upperFull) && upperFull.length > best) best = upperFull.length
+    return best
+}
+
 @android.annotation.SuppressLint("MissingPermission")
 fun findMatchingConnectedDeviceForModel(
     brand: BrandItem,
     model: DeviceModel?,
     devices: List<AudioDeviceMetadata>,
-    context: Context
+    context: Context,
+    resolvedModelName: String? = null
 ): AudioDeviceMetadata? {
-    // 1. Check devices in scanned/discovered list that are connected
-    val connectedInList = devices.filter { it.connectionState == ConnectionState.CONNECTED }
-    val matchInList = connectedInList.find { dev ->
-        if (model != null) model.matchesDevice(dev.name) || brand.matchesDevice(dev.name)
-        else brand.matchesDevice(dev.name)
+    fun matchesTarget(deviceName: String): Boolean {
+        if (model == null) return brand.matchesDevice(deviceName)
+        if (!resolvedModelName.isNullOrBlank() && brand.matchesDevice(deviceName)) {
+            if (model.name.equals(resolvedModelName, ignoreCase = true)) return true
+            if (brand.models.any { it.name.equals(resolvedModelName, ignoreCase = true) }) return false
+        }
+        val myScore = modelMatchScore(model, deviceName)
+        val bestOtherScore = brand.models
+            .filter { it.name != model.name }
+            .maxOfOrNull { modelMatchScore(it, deviceName) } ?: 0
+        if (myScore > 0) {
+            return myScore >= bestOtherScore
+        }
+        if (bestOtherScore > 0) return false
+        // If user has a generic "AirPods 4" without "(with ANC)" / "(Base)", match AirPods 4 variants only
+        val upperName = deviceName.uppercase()
+        if (brand.id == "apple" && upperName.contains("AIRPODS 4") && model.name.startsWith("AirPods 4")) {
+            return true
+        }
+        return false
     }
+
+    // 1. Check devices in scanned/discovered list that are connected (prefer exact model match)
+    val connectedInList = devices.filter { it.connectionState == ConnectionState.CONNECTED }
+    val exactInList = if (model != null) {
+        connectedInList.find {
+            (it.name.equals(model.name, ignoreCase = true) || it.name.equals(model.cleanName, ignoreCase = true)) &&
+                matchesTarget(it.name)
+        }
+    } else null
+    if (exactInList != null) return exactInList
+
+    val matchInList = connectedInList.find { matchesTarget(it.name) }
     if (matchInList != null) return matchInList
 
-    // 2. Check live AudioManager output devices
+    // 2. Collect bonded Bluetooth devices so we can resolve real MAC addresses
+    val bondedList: Set<android.bluetooth.BluetoothDevice> = try {
+        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        @Suppress("DEPRECATION")
+        val adapter = bluetoothManager?.adapter ?: android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+        if (adapter != null && adapter.isEnabled) adapter.bondedDevices ?: emptySet() else emptySet()
+    } catch (_: Exception) {
+        emptySet()
+    }
+
+    // 3. Check live AudioManager output devices
     try {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { info ->
             val productName = info.productName?.toString()
-            if (!productName.isNullOrBlank()) {
-                val matches = if (model != null) model.matchesDevice(productName) || brand.matchesDevice(productName)
-                else brand.matchesDevice(productName)
-                if (matches) {
-                    val existingInDevices = devices.find { it.name.equals(productName, ignoreCase = true) }
-                    if (existingInDevices != null) return existingInDevices
-                    val inferredType = com.android.sonokit.scanner.BluetoothInspector.inferDeviceType(productName, productName)
-                    return AudioDeviceMetadata(
-                        id = "connected_${productName.hashCode()}",
-                        name = productName,
-                        address = "connected_${productName.hashCode()}",
-                        deviceType = inferredType,
-                        connectionState = ConnectionState.CONNECTED
-                    )
-                }
+            if (!productName.isNullOrBlank() && matchesTarget(productName)) {
+                val existingInDevices = devices.find { it.name.equals(productName, ignoreCase = true) }
+                if (existingInDevices != null) return existingInDevices
+
+                val realAddressFromOutput = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
+                    info.address.isNotBlank() &&
+                    android.bluetooth.BluetoothAdapter.checkBluetoothAddress(info.address)
+                ) {
+                    info.address
+                } else null
+
+                val realAddressFromBonded = bondedList.firstOrNull { btDevice ->
+                    val btName = try { btDevice.name } catch (_: SecurityException) { null }
+                    !btName.isNullOrBlank() && btName.equals(productName, ignoreCase = true)
+                }?.let { try { it.address } catch (_: SecurityException) { null } }
+
+                val resolvedAddress = realAddressFromOutput ?: realAddressFromBonded ?: "connected_${productName.hashCode()}"
+                val inferredType = com.android.sonokit.scanner.BluetoothInspector.inferDeviceType(productName, resolvedAddress)
+                return AudioDeviceMetadata(
+                    id = resolvedAddress,
+                    name = productName,
+                    address = resolvedAddress,
+                    deviceType = inferredType,
+                    connectionState = ConnectionState.CONNECTED
+                )
             }
         }
     } catch (e: Exception) {
         Log.w("BrandCatalog", "Error querying AudioManager output devices: ${e.message}")
     }
 
-    // 3. Check paired/bonded Bluetooth devices
-    try {
-        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
-        @Suppress("DEPRECATION")
-        val adapter = bluetoothManager?.adapter ?: android.bluetooth.BluetoothAdapter.getDefaultAdapter()
-        if (adapter != null && adapter.isEnabled) {
-            val bonded = adapter.bondedDevices
-            bonded?.forEach { btDevice ->
-                val name = try { btDevice.name } catch (_: SecurityException) { null }
-                if (!name.isNullOrBlank()) {
-                    val matches = if (model != null) model.matchesDevice(name) || brand.matchesDevice(name)
-                    else brand.matchesDevice(name)
-                    if (matches) {
-                        val matching = devices.find { it.address == btDevice.address || it.name.equals(name, ignoreCase = true) }
-                        if (matching != null && matching.connectionState == ConnectionState.CONNECTED) {
-                            return matching
-                        }
-                    }
-                }
+    // 4. Check paired/bonded Bluetooth devices that were marked connected in scanned list
+    bondedList.forEach { btDevice ->
+        val name = try { btDevice.name } catch (_: SecurityException) { null }
+        if (!name.isNullOrBlank() && matchesTarget(name)) {
+            val matching = devices.find { it.address == btDevice.address || it.name.equals(name, ignoreCase = true) }
+            if (matching != null && matching.connectionState == ConnectionState.CONNECTED) {
+                return matching
             }
         }
-    } catch (e: Exception) {
-        Log.w("BrandCatalog", "Error checking bonded devices: ${e.message}")
     }
 
     return null
@@ -535,6 +644,7 @@ fun BrandCatalogScreen(
     discoveredDevices: List<AudioDeviceMetadata> = emptyList(),
     selectedBrandId: String? = null,
     onBrandSelect: ((BrandItem?) -> Unit)? = null,
+    activeAppleModelSpec: AppleModelSpec? = null,
     modifier: Modifier = Modifier,
     brandsList: List<BrandItem> = sampleAudioBrands
 ) {
@@ -556,6 +666,7 @@ fun BrandCatalogScreen(
             onBackClick = { handleSelectBrand(null) },
             onConnectedDeviceSelected = onConnectedDeviceSelected,
             discoveredDevices = discoveredDevices,
+            activeAppleModelSpec = activeAppleModelSpec,
             modifier = modifier
         )
     } else {
@@ -708,49 +819,63 @@ fun BrandSelectionPage(
 fun ModelListItem(
     model: DeviceModel,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isConnected: Boolean = false,
+    subtitle: String? = null
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(14.dp),
+        color = if (isConnected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 14.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                FormFactorIcon(
-                    category = model.category,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+            FormFactorIcon(
+                category = model.category,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = model.name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            AssistChip(
-                onClick = onClick,
-                label = { Text(model.category.displayName, style = MaterialTheme.typography.labelSmall) },
-                colors = AssistChipDefaults.assistChipColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                )
-            )
+            if (isConnected) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Text(
+                        text = "Connected",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -815,31 +940,34 @@ fun BrandLogoContainer(
         modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center) {
+            val emblemModifier = Modifier.fillMaxSize(0.58f)
+            val wordmarkModifier = Modifier.fillMaxSize(0.74f)
             when (brand.id.lowercase()) {
-                "boat" -> BoatLogoMark()
-                "noise" -> NoiseLogoMark()
-                "boult" -> BoultLogoMark()
-                "mivi" -> MiviLogoMark()
-                "ptron" -> PtronLogoMark()
-                "crossbeats" -> CrossbeatsLogoMark()
-                "fireboltt" -> FireBolttLogoMark()
-                "zebronics" -> ZebronicsLogoMark()
-                "wings" -> WingsLogoMark()
-                "apple" -> AppleLogoMark()
-                "sony" -> SonyLogoMark()
-                "bose" -> BoseLogoMark()
-                "jbl" -> JblLogoMark()
-                "sennheiser" -> SennheiserLogoMark()
-                "samsung" -> SamsungLogoMark()
-                "soundcore" -> SoundcoreLogoMark()
-                "nothing" -> NothingLogoMark()
-                "oneplus" -> OnePlusLogoMark()
-                "realme" -> RealmeLogoMark()
-                "marshall" -> MarshallLogoMark()
-                "skullcandy" -> SkullcandyLogoMark()
-                "beats" -> BeatsLogoMark()
-                "audiotechnica" -> AudioTechnicaLogoMark()
-                "shure" -> ShureLogoMark()
+                "boat" -> BoatLogoMark(modifier = emblemModifier)
+                "noise" -> NoiseLogoMark(modifier = emblemModifier)
+                "boult" -> BoultLogoMark(modifier = emblemModifier)
+                "mivi" -> MiviLogoMark(modifier = emblemModifier)
+                "ptron" -> PtronLogoMark(modifier = emblemModifier)
+                "crossbeats" -> CrossbeatsLogoMark(modifier = emblemModifier)
+                "fireboltt" -> FireBolttLogoMark(modifier = emblemModifier)
+                "zebronics" -> ZebronicsLogoMark(modifier = emblemModifier)
+                "wings" -> WingsLogoMark(modifier = emblemModifier)
+                "apple" -> AppleLogoMark(modifier = emblemModifier)
+                "sony" -> SonyLogoMark(modifier = wordmarkModifier)
+                "bose" -> BoseLogoMark(modifier = wordmarkModifier)
+                "jbl" -> JblLogoMark(modifier = emblemModifier)
+                "sennheiser" -> SennheiserLogoMark(modifier = emblemModifier)
+                "samsung" -> SamsungLogoMark(modifier = wordmarkModifier)
+                "soundcore" -> SoundcoreLogoMark(modifier = emblemModifier)
+                "nothing" -> NothingLogoMark(modifier = emblemModifier)
+                "oneplus" -> OnePlusLogoMark(modifier = emblemModifier)
+                "realme" -> RealmeLogoMark(modifier = wordmarkModifier)
+                "marshall" -> MarshallLogoMark(modifier = emblemModifier)
+                "skullcandy" -> SkullcandyLogoMark(modifier = emblemModifier)
+                "beats" -> BeatsLogoMark(modifier = emblemModifier)
+                "audiotechnica" -> AudioTechnicaLogoMark(modifier = emblemModifier)
+                "shure" -> ShureLogoMark(modifier = wordmarkModifier)
+                "lg" -> LgLogoMark(modifier = wordmarkModifier)
                 else -> {
                     Icon(
                         imageVector = brand.icon,
@@ -855,7 +983,7 @@ fun BrandLogoContainer(
 
 private fun getBrandBackgroundColor(brandId: String): Color {
     return when (brandId.lowercase()) {
-        "boat" -> Color(0xFFE50914)
+        "boat" -> Color(0xFFE20722)
         "noise" -> Color(0xFF0F62FE)
         "boult" -> Color(0xFFB71C1C)
         "mivi" -> Color(0xFF7B1FA2)
@@ -879,6 +1007,7 @@ private fun getBrandBackgroundColor(brandId: String): Color {
         "beats" -> Color(0xFFE01F3D)
         "audiotechnica" -> Color(0xFF222222)
         "shure" -> Color(0xFF003B26)
+        "lg" -> Color(0xFFA50034)
         else -> Color(0xFF333333)
     }
 }
@@ -888,21 +1017,12 @@ fun BoatLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-
-        val sailPath = Path().apply {
-            moveTo(w * 0.15f, h * 0.78f)
-            lineTo(w * 0.50f, h * 0.18f)
-            cubicTo(w * 0.65f, h * 0.40f, w * 0.85f, h * 0.60f, w * 0.85f, h * 0.78f)
-            lineTo(w * 0.60f, h * 0.78f)
-            lineTo(w * 0.50f, h * 0.45f)
-            lineTo(w * 0.38f, h * 0.78f)
-            close()
-        }
-        drawPath(sailPath, tint)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_boat),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -910,19 +1030,12 @@ fun NoiseLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 3.0.dp.toPx()
-
-        val nPath = Path().apply {
-            moveTo(w * 0.22f, h * 0.78f)
-            lineTo(w * 0.22f, h * 0.22f)
-            cubicTo(w * 0.38f, h * 0.35f, w * 0.62f, h * 0.65f, w * 0.78f, h * 0.22f)
-            lineTo(w * 0.78f, h * 0.78f)
-        }
-        drawPath(nPath, tint, style = Stroke(width = stroke))
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_noise),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -930,22 +1043,12 @@ fun BoultLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-
-        val bPath = Path().apply {
-            moveTo(w * 0.25f, h * 0.20f)
-            lineTo(w * 0.58f, h * 0.20f)
-            cubicTo(w * 0.78f, h * 0.20f, w * 0.78f, h * 0.48f, w * 0.58f, h * 0.48f)
-            lineTo(w * 0.38f, h * 0.48f)
-            lineTo(w * 0.68f, h * 0.80f)
-            lineTo(w * 0.48f, h * 0.80f)
-            lineTo(w * 0.25f, h * 0.56f)
-            close()
-        }
-        drawPath(bPath, tint)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_boult),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -953,20 +1056,12 @@ fun MiviLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 2.6.dp.toPx()
-
-        val mPath = Path().apply {
-            moveTo(w * 0.18f, h * 0.78f)
-            lineTo(w * 0.18f, h * 0.25f)
-            lineTo(w * 0.50f, h * 0.60f)
-            lineTo(w * 0.82f, h * 0.25f)
-            lineTo(w * 0.82f, h * 0.78f)
-        }
-        drawPath(mPath, tint, style = Stroke(width = stroke))
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_mivi),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -974,16 +1069,11 @@ fun PtronLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "pTron",
-        style = TextStyle(
-            color = tint,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.SansSerif,
-            letterSpacing = 0.5.sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_ptron),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
     )
 }
 
@@ -992,15 +1082,12 @@ fun CrossbeatsLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 3.0.dp.toPx()
-
-        drawLine(color = tint, start = Offset(w * 0.22f, h * 0.22f), end = Offset(w * 0.78f, h * 0.78f), strokeWidth = stroke)
-        drawLine(color = tint, start = Offset(w * 0.78f, h * 0.22f), end = Offset(w * 0.22f, h * 0.78f), strokeWidth = stroke)
-        drawCircle(color = tint, radius = 2.5.dp.toPx(), center = Offset(w * 0.5f, h * 0.5f))
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_crossbeats),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -1008,21 +1095,12 @@ fun FireBolttLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-
-        val flamePath = Path().apply {
-            moveTo(w * 0.55f, h * 0.15f)
-            lineTo(w * 0.25f, h * 0.52f)
-            lineTo(w * 0.48f, h * 0.52f)
-            lineTo(w * 0.42f, h * 0.85f)
-            lineTo(w * 0.75f, h * 0.48f)
-            lineTo(w * 0.52f, h * 0.48f)
-            close()
-        }
-        drawPath(flamePath, tint)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_fireboltt),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -1030,16 +1108,11 @@ fun ZebronicsLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "ZEB",
-        style = TextStyle(
-            color = tint,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.SansSerif,
-            letterSpacing = 1.2.sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_zebronics),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
     )
 }
 
@@ -1048,23 +1121,12 @@ fun WingsLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-
-        val wingPath = Path().apply {
-            moveTo(w * 0.15f, h * 0.35f)
-            cubicTo(w * 0.35f, h * 0.20f, w * 0.75f, h * 0.25f, w * 0.88f, h * 0.50f)
-            cubicTo(w * 0.65f, h * 0.50f, w * 0.35f, h * 0.42f, w * 0.15f, h * 0.35f)
-            close()
-
-            moveTo(w * 0.12f, h * 0.60f)
-            cubicTo(w * 0.35f, h * 0.48f, w * 0.75f, h * 0.52f, w * 0.88f, h * 0.75f)
-            cubicTo(w * 0.65f, h * 0.75f, w * 0.35f, h * 0.68f, w * 0.12f, h * 0.60f)
-            close()
-        }
-        drawPath(wingPath, tint)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_wings),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -1072,31 +1134,12 @@ fun AppleLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-
-        val leafPath = Path().apply {
-            moveTo(w * 0.52f, h * 0.22f)
-            cubicTo(w * 0.52f, h * 0.08f, w * 0.65f, h * 0.06f, w * 0.65f, h * 0.06f)
-            cubicTo(w * 0.65f, h * 0.20f, w * 0.52f, h * 0.28f, w * 0.52f, h * 0.22f)
-            close()
-        }
-        drawPath(leafPath, tint)
-
-        val bodyPath = Path().apply {
-            moveTo(w * 0.50f, h * 0.32f)
-            cubicTo(w * 0.42f, h * 0.25f, w * 0.28f, h * 0.29f, w * 0.22f, h * 0.42f)
-            cubicTo(w * 0.12f, h * 0.60f, w * 0.20f, h * 0.88f, w * 0.36f, h * 0.94f)
-            cubicTo(w * 0.44f, h * 0.97f, w * 0.47f, h * 0.89f, w * 0.53f, h * 0.89f)
-            cubicTo(w * 0.59f, h * 0.89f, w * 0.63f, h * 0.97f, w * 0.70f, h * 0.94f)
-            cubicTo(w * 0.86f, h * 0.87f, w * 0.93f, h * 0.64f, w * 0.88f, h * 0.55f)
-            cubicTo(w * 0.76f, h * 0.50f, w * 0.74f, h * 0.34f, w * 0.86f, h * 0.29f)
-            cubicTo(w * 0.78f, h * 0.25f, w * 0.64f, h * 0.26f, w * 0.58f, h * 0.32f)
-            close()
-        }
-        drawPath(bodyPath, tint)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_apple),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -1104,16 +1147,11 @@ fun SonyLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "SONY",
-        style = TextStyle(
-            color = tint,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Serif,
-            letterSpacing = 2.sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_sony),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(28.dp) else modifier
     )
 }
 
@@ -1122,17 +1160,11 @@ fun BoseLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "BOSE",
-        style = TextStyle(
-            color = tint,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-            fontStyle = FontStyle.Italic,
-            fontFamily = FontFamily.SansSerif,
-            letterSpacing = 1.2.sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_bose),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(28.dp) else modifier
     )
 }
 
@@ -1141,16 +1173,11 @@ fun JblLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "JBL!",
-        style = TextStyle(
-            color = tint,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.SansSerif,
-            letterSpacing = (-0.5).sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_jbl),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
     )
 }
 
@@ -1159,33 +1186,12 @@ fun SennheiserLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val stroke = 2.2.dp.toPx()
-        val w = size.width
-        val h = size.height
-
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.15f, h * 0.25f),
-            size = Size(w * 0.70f, h * 0.50f),
-            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-            style = Stroke(width = stroke)
-        )
-
-        val sPath = Path().apply {
-            moveTo(w * 0.25f, h * 0.65f)
-            lineTo(w * 0.50f, h * 0.35f)
-            lineTo(w * 0.75f, h * 0.35f)
-        }
-        drawPath(sPath, tint, style = Stroke(width = stroke * 1.2f))
-
-        val sPath2 = Path().apply {
-            moveTo(w * 0.75f, h * 0.35f)
-            lineTo(w * 0.50f, h * 0.65f)
-            lineTo(w * 0.25f, h * 0.65f)
-        }
-        drawPath(sPath2, tint, style = Stroke(width = stroke * 1.2f))
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_sennheiser),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -1193,16 +1199,11 @@ fun SamsungLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "SAMSUNG",
-        style = TextStyle(
-            color = tint,
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.SansSerif,
-            letterSpacing = 0.8.sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_samsung),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(28.dp) else modifier
     )
 }
 
@@ -1211,20 +1212,12 @@ fun SoundcoreLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(24.dp)) {
-        val w = size.width
-        val h = size.height
-
-        val path = Path().apply {
-            addOval(Rect(w * 0.20f, h * 0.38f, w * 0.62f, h * 0.80f))
-            moveTo(w * 0.50f, h * 0.18f)
-            lineTo(w * 0.62f, h * 0.18f)
-            lineTo(w * 0.62f, h * 0.80f)
-            lineTo(w * 0.50f, h * 0.80f)
-            close()
-        }
-        drawPath(path, tint)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_soundcore),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(24.dp) else modifier
+    )
 }
 
 @Composable
@@ -1232,16 +1225,11 @@ fun NothingLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "(1)",
-        style = TextStyle(
-            color = tint,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_nothing),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
     )
 }
 
@@ -1250,15 +1238,11 @@ fun OnePlusLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "1+",
-        style = TextStyle(
-            color = tint,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.SansSerif
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_oneplus),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
     )
 }
 
@@ -1267,15 +1251,11 @@ fun RealmeLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.Black
 ) {
-    Text(
-        text = "r",
-        style = TextStyle(
-            color = tint,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.SansSerif
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_realme),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(28.dp) else modifier
     )
 }
 
@@ -1284,16 +1264,11 @@ fun MarshallLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "Marshall",
-        style = TextStyle(
-            color = tint,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            fontStyle = FontStyle.Italic,
-            fontFamily = FontFamily.Serif
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_marshall),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
     )
 }
 
@@ -1302,13 +1277,12 @@ fun SkullcandyLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(24.dp)) {
-        val w = size.width
-        val h = size.height
-
-        drawCircle(color = tint, radius = w * 0.32f, center = Offset(w * 0.5f, h * 0.42f))
-        drawRect(color = tint, topLeft = Offset(w * 0.38f, h * 0.60f), size = Size(w * 0.24f, h * 0.25f))
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_skullcandy),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(24.dp) else modifier
+    )
 }
 
 @Composable
@@ -1316,24 +1290,12 @@ fun BeatsLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 3.2.dp.toPx()
-
-        drawCircle(
-            color = tint,
-            radius = w * 0.23f,
-            center = Offset(w * 0.54f, h * 0.56f),
-            style = Stroke(width = stroke)
-        )
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.31f, h * 0.18f),
-            end = Offset(w * 0.31f, h * 0.78f),
-            strokeWidth = stroke
-        )
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_beats),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -1341,27 +1303,12 @@ fun AudioTechnicaLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Canvas(modifier = modifier.size(26.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 2.0.dp.toPx()
-
-        val tri1 = Path().apply {
-            moveTo(w * 0.50f, h * 0.15f)
-            lineTo(w * 0.18f, h * 0.80f)
-            lineTo(w * 0.82f, h * 0.80f)
-            close()
-        }
-        drawPath(tri1, tint, style = Stroke(width = stroke))
-
-        val tri2 = Path().apply {
-            moveTo(w * 0.50f, h * 0.35f)
-            lineTo(w * 0.32f, h * 0.70f)
-            lineTo(w * 0.68f, h * 0.70f)
-            close()
-        }
-        drawPath(tri2, tint)
-    }
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_audiotechnica),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(26.dp) else modifier
+    )
 }
 
 @Composable
@@ -1369,15 +1316,23 @@ fun ShureLogoMark(
     modifier: Modifier = Modifier,
     tint: Color = Color.White
 ) {
-    Text(
-        text = "SHURE",
-        style = TextStyle(
-            color = tint,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            fontFamily = FontFamily.SansSerif,
-            letterSpacing = 1.0.sp
-        ),
-        modifier = modifier
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_shure),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(28.dp) else modifier
+    )
+}
+
+@Composable
+fun LgLogoMark(
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White
+) {
+    Icon(
+        painter = painterResource(id = R.drawable.ic_brand_lg),
+        contentDescription = null,
+        tint = tint,
+        modifier = if (modifier == Modifier) Modifier.size(28.dp) else modifier
     )
 }

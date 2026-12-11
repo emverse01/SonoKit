@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFF">
+    <!-- Left AirPod silhouette -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7.2,5C5.1,5 3.5,6.6 3.5,8.7c0,1.7 1.1,3.1 2.7,3.5v6.1c0,0.9 0.7,1.7 1.6,1.7s1.6,-0.7 1.6,-1.7V12c1.1,-0.6 1.8,-1.8 1.8,-3.2C11.2,6.6 9.5,5 7.2,5zM7.2,9.7c-0.6,0 -1,-0.4 -1,-1s0.4,-1 1,-1s1,0.4 1,1S7.8,9.7 7.2,9.7z" />
+    <!-- Right AirPod silhouette -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.8,5c-2.3,0 -4,1.6 -4,3.8c0,1.4 0.7,2.6 1.8,3.2v6.3c0,0.9 0.7,1.7 1.6,1.7s1.6,-0.7 1.6,-1.7v-6.1c1.6,-0.4 2.7,-1.8 2.7,-3.5C20.5,6.6 18.9,5 16.8,5zM16.8,9.7c-0.6,0 -1,-0.4 -1,-1s0.4,-1 1,-1s1,0.4 1,1S17.4,9.7 16.8,9.7z" />
+</vector>

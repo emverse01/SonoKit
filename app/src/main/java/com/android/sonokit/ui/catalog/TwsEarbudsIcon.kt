@@ -1,6 +1,6 @@
 package com.android.sonokit.ui.catalog
 
-import androidx.compose.foundation.Image
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -94,9 +94,10 @@ fun FormFactorIcon(
         FormFactor.HEADPHONES, FormFactor.Headphones -> R.drawable.ic_headphones
         FormFactor.SPEAKERS, FormFactor.Speaker, FormFactor.Speakers -> R.drawable.ic_speaker
     }
-    Image(
+    Icon(
         painter = painterResource(id = resId),
         contentDescription = contentDescription,
+        tint = tint,
         modifier = modifier
     )
 }

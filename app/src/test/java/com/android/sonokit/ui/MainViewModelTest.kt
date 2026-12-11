@@ -11,10 +11,10 @@ import com.android.sonokit.data.repository.EqPresetRepository
 import com.android.sonokit.data.repository.UserPreferencesRepository
 import com.android.sonokit.driver.AncMode
 import com.android.sonokit.driver.CodecType
-import com.android.sonokit.driver.ConnectionState
 import com.android.sonokit.driver.DeviceType
 import com.android.sonokit.driver.DriverRegistry
 import com.android.sonokit.dsp.AudioDspEngine
+import com.android.sonokit.network.ConnectionState
 import com.android.sonokit.scanner.AudioDeviceMetadata
 import com.android.sonokit.scanner.AudioDeviceScanner
 import kotlinx.coroutines.Dispatchers
@@ -270,6 +270,38 @@ class MainViewModelTest {
         viewModel.setAirPodsAmbientSlider(0.7f)
         assertEquals(0.7f, viewModel.uiState.value.airPodsAmbientSlider, 0.001f)
 
+        viewModel.setAirPodsStemPressHoldActions("Voice Assistant", "Listening Modes")
+        assertEquals("Voice Assistant", viewModel.uiState.value.airPodsLeftStemAction)
+        assertEquals("Listening Modes", viewModel.uiState.value.airPodsRightStemAction)
+
+        viewModel.setAirPodsListeningModeCycle(setOf(AncMode.OFF, AncMode.ANC, AncMode.ADAPTIVE))
+        assertEquals(setOf(AncMode.OFF, AncMode.ANC, AncMode.ADAPTIVE), viewModel.uiState.value.airPodsListeningModeCycle)
+
+        viewModel.setAirPodsOneBudAnc(true)
+        assertTrue(viewModel.uiState.value.airPodsOneBudAnc)
+
+        viewModel.setAirPodsMicrophoneSelection("Always Right")
+        assertEquals("Always Right", viewModel.uiState.value.airPodsMicrophoneSelection)
+
+        viewModel.setAirPodsPressHoldSpeed("Slower")
+        assertEquals("Slower", viewModel.uiState.value.airPodsPressHoldSpeed)
+
+        viewModel.setAirPodsPressHoldDuration("Shorter")
+        assertEquals("Shorter", viewModel.uiState.value.airPodsPressHoldDuration)
+
+        viewModel.setAirPodsToneVolume(65)
+        assertEquals(65, viewModel.uiState.value.airPodsToneVolume)
+
+        viewModel.setAirPodsCaseChargingSounds(false)
+        assertFalse(viewModel.uiState.value.airPodsCaseChargingSounds)
+
+        viewModel.setAirPodsConnectAutomatically(false)
+        assertFalse(viewModel.uiState.value.airPodsConnectAutomatically)
+
+        viewModel.setAirPodsAccommodationTone("Vocal Clarity")
+        assertEquals("Vocal Clarity", viewModel.uiState.value.airPodsAccommodationTone)
+        assertEquals(3.0f, viewModel.uiState.value.peqGains[15], 0.001f)
+
         viewModel.setSonyAncLevel(12.0f)
         assertEquals(12.0f, viewModel.uiState.value.sonyAncLevel, 0.001f)
 
@@ -300,6 +332,252 @@ class MainViewModelTest {
 
         viewModel.setIndianBrandLowLatency(true)
         assertTrue(viewModel.uiState.value.indianBrandLowLatency)
+    }
+
+    @Test
+    fun testAppleDspAutoEnableAndResumeReconnect() = runTest {
+        backgroundScope.launch { viewModel.uiState.collect() }
+
+        viewModel.setDspEnabled(false)
+        assertFalse(viewModel.uiState.value.dspIsEnabled)
+
+        viewModel.setAirPodsAccommodationTone("Vocal Clarity")
+        assertTrue(viewModel.uiState.value.dspIsEnabled)
+        assertEquals("Vocal Clarity", viewModel.uiState.value.airPodsAccommodationTone)
+
+        viewModel.setDspEnabled(false)
+        assertFalse(viewModel.uiState.value.dspIsEnabled)
+        viewModel.setAudioBalance(-0.5f)
+        assertTrue(viewModel.uiState.value.dspIsEnabled)
+        assertEquals(-0.5f, viewModel.uiState.value.audioBalance, 0.001f)
+
+        val testDevice = AudioDeviceMetadata(
+            id = "ap4_test",
+            name = "AirPods 4 (with ANC)",
+            address = "AA:BB:CC:DD:EE:99",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        viewModel.scanner.injectDevice(testDevice)
+        viewModel.openDeviceFromCatalog(testDevice)
+        viewModel.onAppResumed()
+        viewModel.reconnectAirPodsLink()
+
+        // Unsupported command for AirPods (1st Gen) must revert optimistic state instead of desyncing
+        val gen1Device = AudioDeviceMetadata(
+            id = "ap1_test",
+            name = "AirPods (1st Gen)",
+            address = "AA:BB:CC:DD:EE:88",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        viewModel.scanner.injectDevice(gen1Device)
+        viewModel.openDeviceFromCatalog(gen1Device)
+        viewModel.setAncMode(AncMode.ANC)
+        assertEquals(AncMode.TRANSPARENCY, viewModel.uiState.value.ancMode)
+        viewModel.setAirPodsConversationAwareness(true)
+        assertFalse(viewModel.uiState.value.airPodsConversationAwareness)
+
+        viewModel.disconnectDevice(testDevice.address)
+        val afterDisconnect = viewModel.uiState.value.discoveredDevices.find { it.address == testDevice.address }
+        assertEquals(ConnectionState.DISCONNECTED, afterDisconnect?.connectionState)
+    }
+
+    @Test
+    fun testApplePhase2StateBindingsAndActions() = runTest {
+        backgroundScope.launch { viewModel.uiState.collect() }
+
+        val pro2 = AudioDeviceMetadata(
+            id = "ap_pro2_phase2",
+            name = "AirPods Pro 2",
+            address = "AA:BB:CC:DD:EE:42",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        viewModel.scanner.injectDevice(pro2)
+        viewModel.openDeviceFromCatalog(pro2)
+
+        viewModel.setAirPodsAllowOffListeningMode(false)
+        assertFalse(viewModel.uiState.value.airPodsAllowOffListeningMode)
+
+        viewModel.setAirPodsCallControlFlipped(true)
+        assertTrue(viewModel.uiState.value.airPodsCallControlFlipped)
+
+        viewModel.setAirPodsVolumeSwipeDuration("Longer")
+        assertEquals("Longer", viewModel.uiState.value.airPodsVolumeSwipeDuration)
+
+        viewModel.setAirPodsOptimizedCharging(true)
+        assertTrue(viewModel.uiState.value.airPodsOptimizedCharging)
+
+        viewModel.setAirPodsCustomEq(enabled = true, low = 40, mid = 55, high = 75)
+        assertTrue(viewModel.uiState.value.airPodsCustomEq.enabled)
+        assertEquals(40, viewModel.uiState.value.airPodsCustomEq.low)
+        assertEquals(55, viewModel.uiState.value.airPodsCustomEq.mid)
+        assertEquals(75, viewModel.uiState.value.airPodsCustomEq.high)
+
+        viewModel.renameAirPodsDevice("Studio Pods")
+        assertEquals("Studio Pods", viewModel.uiState.value.airPodsDisplayName)
+        assertEquals("Studio Pods", viewModel.uiState.value.discoveredDevices.find { it.address == pro2.address }?.name)
+
+        viewModel.setAirPodsConversationAwarenessDuckConfig(targetPercent = 30, relative = false, pauseMedia = true)
+        assertEquals(30, viewModel.uiState.value.airPodsCaDuckTargetPercent)
+        assertFalse(viewModel.uiState.value.airPodsCaRelativeVolume)
+        assertTrue(viewModel.uiState.value.airPodsCaPauseMedia)
+
+        viewModel.setAirPodsStemCustomActions(
+            singleLeft = "Play/Pause",
+            singleRight = "Next Track",
+            doubleLeft = "Previous Track",
+            doubleRight = "Cycle Noise Control",
+            tripleLeft = "Voice Assistant",
+            tripleRight = "Default"
+        )
+        assertEquals("Play/Pause", viewModel.uiState.value.airPodsStemSingleLeft)
+        assertEquals("Next Track", viewModel.uiState.value.airPodsStemSingleRight)
+        assertEquals("Previous Track", viewModel.uiState.value.airPodsStemDoubleLeft)
+        assertEquals("Cycle Noise Control", viewModel.uiState.value.airPodsStemDoubleRight)
+        assertEquals("Voice Assistant", viewModel.uiState.value.airPodsStemTripleLeft)
+
+        viewModel.disconnectActiveAirPods()
+        assertEquals(
+            ConnectionState.DISCONNECTED,
+            viewModel.uiState.value.discoveredDevices.find { it.address == pro2.address }?.connectionState
+        )
+    }
+
+    @Test
+    fun testAirPodsFindMyAndHeadOrientationUiState() = runTest {
+        backgroundScope.launch { viewModel.uiState.collect() }
+
+        val state0 = viewModel.uiState.value
+        assertEquals(0f, state0.airPodsHeadOrientation.pitchDegrees, 0.001f)
+        assertEquals(null, state0.airPodsCaseLidOpen)
+        assertFalse(state0.airPodsHasProximityKeys)
+
+        viewModel.setAudioBalance(0.6f)
+        assertEquals(0.6f, viewModel.uiState.value.audioBalance, 0.001f)
+        viewModel.resetBalance()
+        assertEquals(0.0f, viewModel.uiState.value.audioBalance, 0.001f)
+    }
+
+    @Test
+    fun testConfiguredDevicesOnlySaveAutoPersistAndForgetFlow() = runTest {
+        backgroundScope.launch { viewModel.uiState.collect() }
+
+        val app = Application()
+        val fakeAudioDao = FakeAudioDeviceDao()
+        val fakeEqDao = FakeEqPresetDao()
+        val store = com.android.sonokit.data.preferences.ConfiguredDeviceSettingsStore(app)
+        val vm = MainViewModel(
+            application = app,
+            audioDeviceRepository = AudioDeviceRepository(fakeAudioDao),
+            eqPresetRepository = EqPresetRepository(fakeEqDao),
+            userPreferencesRepository = UserPreferencesRepository(),
+            dspEngine = AudioDspEngine(null, 0),
+            scanner = AudioDeviceScanner(null),
+            driverRegistry = DriverRegistry(app),
+            configuredSettingsStore = store
+        )
+        backgroundScope.launch { vm.uiState.collect() }
+
+        val airPods = AudioDeviceMetadata(
+            id = "ap4_cfg",
+            name = "AirPods 4 (with ANC)",
+            address = "10:2F:CA:8B:6F:7B",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+
+        // Paired/discovered device must NOT appear in Configured Devices until explicitly saved
+        vm.scanner.injectDevice(airPods)
+        assertTrue(vm.uiState.value.discoveredDevices.any { it.address == airPods.address })
+        assertTrue(vm.uiState.value.configuredDevices.isEmpty())
+        assertFalse(vm.uiState.value.isDeviceConfigured(airPods.address))
+
+        // Open from catalog, configure settings, and tap Save
+        vm.openDeviceFromCatalog(airPods)
+        vm.setAncMode(AncMode.ANC)
+        vm.setAirPodsStemPressHoldActions("Voice Assistant", "Listening Modes")
+        vm.setAudioBalance(-0.25f)
+        vm.saveConfiguredDevice(airPods)
+
+        // Device now appears under Configured Devices and config is persisted
+        assertEquals(1, vm.uiState.value.configuredDevices.size)
+        assertTrue(vm.uiState.value.isDeviceConfigured(airPods.address))
+        val saved = store.loadConfig(airPods.address)
+        assertNotNull(saved)
+        assertEquals(AncMode.ANC, saved?.ancMode)
+        assertEquals("Voice Assistant", saved?.leftStemAction)
+        assertEquals(-0.25f, saved?.audioBalance ?: 0f, 0.001f)
+
+        // Subsequent edits to a configured device auto-persist
+        vm.setAirPodsConversationAwareness(false)
+        val updatedSaved = store.loadConfig(airPods.address)
+        assertEquals(false, updatedSaved?.conversationAwareness)
+
+        // Forget removes device from Configured Devices and deletes persisted config
+        vm.forgetConfiguredDevice(airPods.address)
+        assertTrue(vm.uiState.value.configuredDevices.isEmpty())
+        assertFalse(vm.uiState.value.isDeviceConfigured(airPods.address))
+        assertEquals(null, store.loadConfig(airPods.address))
+    }
+
+    @Test
+    fun testAppleFixesPlacementOffCycleAndAnnounceCalls() = runTest {
+        val app = Application()
+        val fakeAudioDao = FakeAudioDeviceDao()
+        val fakeEqDao = FakeEqPresetDao()
+        val store = com.android.sonokit.data.preferences.ConfiguredDeviceSettingsStore(app)
+        val vm = MainViewModel(
+            application = app,
+            audioDeviceRepository = AudioDeviceRepository(fakeAudioDao),
+            eqPresetRepository = EqPresetRepository(fakeEqDao),
+            userPreferencesRepository = UserPreferencesRepository(),
+            dspEngine = AudioDspEngine(null, 0),
+            scanner = AudioDeviceScanner(null),
+            driverRegistry = DriverRegistry(app),
+            configuredSettingsStore = store
+        )
+        backgroundScope.launch { vm.uiState.collect() }
+
+        val airPods = AudioDeviceMetadata(
+            id = "ap4_fixes_vm",
+            name = "AirPods 4 (with ANC)",
+            address = "10:2F:CA:8B:6F:8C",
+            deviceType = DeviceType.AIRPODS4,
+            connectionState = ConnectionState.CONNECTED,
+            activeCodec = CodecType.AAC
+        )
+        vm.scanner.injectDevice(airPods)
+        vm.openDeviceFromCatalog(airPods)
+        vm.saveConfiguredDevice(airPods)
+
+        // Default cycle includes AncMode.OFF and Announce Calls defaults to true
+        assertTrue(vm.uiState.value.airPodsListeningModeCycle.contains(AncMode.OFF))
+        assertTrue(vm.uiState.value.airPodsAnnounceCalls)
+
+        // Toggling Announce Calls updates UI state and persists to ConfiguredDeviceSettingsStore
+        vm.setAirPodsAnnounceCalls(false)
+        assertFalse(vm.uiState.value.airPodsAnnounceCalls)
+        assertEquals(false, store.loadConfig(airPods.address)?.announceCalls)
+
+        // Selecting OFF ANC mode works even if allowOffListeningMode was false
+        vm.setAirPodsAllowOffListeningMode(false)
+        vm.setAncMode(AncMode.OFF)
+        assertEquals(AncMode.OFF, vm.uiState.value.ancMode)
+        assertTrue(vm.uiState.value.airPodsAllowOffListeningMode)
+
+        // Placement status from live AAP 0x06 propagates to UiState
+        val activeDriver = vm.driverRegistry.activeDriver.value as com.android.sonokit.driver.AppleAirPodsDriver
+        activeDriver.parseRealAapPacket(byteArrayOf(0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0x02, 0x00))
+        assertEquals(
+            com.android.sonokit.driver.AirPodPlacementState.IN_CASE to com.android.sonokit.driver.AirPodPlacementState.IN_EAR,
+            vm.uiState.value.airPodsBudPlacementStatus
+        )
     }
 
     private class FakeAudioDeviceDao : AudioDeviceDao {

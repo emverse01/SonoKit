@@ -1,23 +1,40 @@
 package com.android.sonokit.scanner
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.companion.CompanionDeviceManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
+import android.util.Base64
 import android.util.Log
+import androidx.core.content.ContextCompat
+import com.android.sonokit.bluetooth.BluetoothCryptography
+import com.android.sonokit.bluetooth.HiddenApiInit
+import com.android.sonokit.driver.AppleAirPodsDriver
 import com.android.sonokit.driver.BatteryState
 import com.android.sonokit.driver.CodecType
-import com.android.sonokit.driver.ConnectionState
+import com.android.sonokit.driver.DeviceCapability
 import com.android.sonokit.driver.DeviceType
+import com.android.sonokit.driver.ParsedBeaconResult
+import com.android.sonokit.network.ConnectionState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,8 +111,168 @@ class AudioDeviceScanner(
     private val _lastRoutingEvent = MutableStateFlow<String?>(null)
     val lastRoutingEvent: StateFlow<String?> = _lastRoutingEvent.asStateFlow()
 
+    private val _latestAppleBeacon = MutableStateFlow<ParsedBeaconResult?>(null)
+    val latestAppleBeacon: StateFlow<ParsedBeaconResult?> = _latestAppleBeacon.asStateFlow()
+
+    private val _latestAppleBeaconRssi = MutableStateFlow<Int?>(null)
+    val latestAppleBeaconRssi: StateFlow<Int?> = _latestAppleBeaconRssi.asStateFlow()
+
+    private val _lastAppleBeaconTimestampMs = MutableStateFlow<Long?>(null)
+    val lastAppleBeaconTimestampMs: StateFlow<Long?> = _lastAppleBeaconTimestampMs.asStateFlow()
+
     private var isReceiverRegistered = false
     private var isAudioCallbackRegistered = false
+    private var isBleScanning = false
+    private val connectedProfileAddresses = mutableSetOf<String>()
+    private var a2dpProxy: BluetoothA2dp? = null
+    private var headsetProxy: BluetoothHeadset? = null
+    private var activeBleScanner: BluetoothLeScanner? = null
+
+    private val profileListener = object : BluetoothProfile.ServiceListener {
+        @SuppressLint("MissingPermission")
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+            if (profile == BluetoothProfile.A2DP) a2dpProxy = proxy as? BluetoothA2dp
+            if (profile == BluetoothProfile.HEADSET) headsetProxy = proxy as? BluetoothHeadset
+            updateConnectedProfileAddresses()
+            refreshDevices()
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            if (profile == BluetoothProfile.A2DP) a2dpProxy = null
+            if (profile == BluetoothProfile.HEADSET) headsetProxy = null
+            updateConnectedProfileAddresses()
+        }
+    }
+
+    private val bleScanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult?) {
+            val scanRecord = result?.scanRecord ?: return
+            if (result.rssi < -90) return
+            val appleData = scanRecord.getManufacturerSpecificData(0x004C) ?: return
+            val bleAddress = try { result.device?.address } catch (_: SecurityException) { null }
+            val (irk, encKey) = loadStoredAppleKeys()
+
+            val irkMatches = irk != null && irk.size == 16 && bleAddress != null && (
+                BluetoothCryptography.verifyRpa(bleAddress, irk) ||
+                    BluetoothCryptography.verifyRpa(bleAddress, irk.reversedArray())
+                )
+            if (irk != null && irk.size == 16) {
+                if (!irkMatches) {
+                    val hasBondedAirPods = _scannedDevices.value.any { it.deviceType == DeviceType.AIRPODS4 }
+                    // Some AirPods cases rotate BLE RPA with a secondary identity or firmware endianness;
+                    // accept close-range AirPods Continuity beacons when AirPods are paired on this device.
+                    if (!hasBondedAirPods || result.rssi < -68) {
+                        return
+                    }
+                }
+            } else if (result.rssi < -75) {
+                // Before proximity keys are exchanged, ignore weak/distant Apple beacons
+                return
+            }
+
+            val parsed = AppleAirPodsDriver.parseManufacturerData(
+                data = appleData,
+                encKey = encKey,
+                bleAddress = bleAddress
+            ) ?: return
+
+            _latestAppleBeaconRssi.value = result.rssi
+            _lastAppleBeaconTimestampMs.value = System.currentTimeMillis()
+            _latestAppleBeacon.value = parsed
+
+            val beaconBattery = when (val cap = parsed.capability) {
+                is DeviceCapability.SingleBattery -> BatteryState(
+                    singleBattery = cap.percent,
+                    isLeftCharging = cap.isCharging,
+                    isRightCharging = cap.isCharging
+                )
+                is DeviceCapability.BatteryMatrix -> BatteryState(
+                    leftEarbud = cap.leftPercent,
+                    rightEarbud = cap.rightPercent,
+                    case = cap.casePercent,
+                    isLeftCharging = cap.isLeftCharging,
+                    isRightCharging = cap.isRightCharging,
+                    isCaseCharging = cap.isCaseCharging
+                )
+                else -> null
+            }
+            if (beaconBattery != null) {
+                _scannedDevices.update { list ->
+                    list.map { dev ->
+                        val isCompatibleFormFactor = if (dev.name.contains("MAX", ignoreCase = true)) {
+                            parsed.formFactor == com.android.sonokit.driver.FormFactor.HEADPHONES
+                        } else {
+                            true
+                        }
+                        if (dev.deviceType == DeviceType.AIRPODS4 && isCompatibleFormFactor) {
+                            val oldBat = dev.batteryState
+                            val mergedBattery = BatteryState(
+                                leftEarbud = beaconBattery.leftEarbud ?: oldBat.leftEarbud,
+                                rightEarbud = beaconBattery.rightEarbud ?: oldBat.rightEarbud,
+                                case = beaconBattery.case ?: oldBat.case,
+                                singleBattery = beaconBattery.singleBattery ?: oldBat.singleBattery,
+                                isLeftCharging = if (beaconBattery.leftEarbud != null) beaconBattery.isLeftCharging else oldBat.isLeftCharging,
+                                isRightCharging = if (beaconBattery.rightEarbud != null) beaconBattery.isRightCharging else oldBat.isRightCharging,
+                                isCaseCharging = if (beaconBattery.case != null) beaconBattery.isCaseCharging else oldBat.isCaseCharging,
+                                isLeftOptimizedCharging = oldBat.isLeftOptimizedCharging,
+                                isRightOptimizedCharging = oldBat.isRightOptimizedCharging,
+                                isCaseOptimizedCharging = oldBat.isCaseOptimizedCharging
+                            )
+                            dev.copy(
+                                batteryState = mergedBattery,
+                                rssi = result.rssi
+                            )
+                        } else dev
+                    }
+                }
+            } else {
+                _scannedDevices.update { list ->
+                    list.map { dev ->
+                        if (dev.deviceType == DeviceType.AIRPODS4) {
+                            dev.copy(rssi = result.rssi)
+                        } else dev
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadStoredAppleKeys(): Pair<ByteArray?, ByteArray?> {
+        val ctx = context ?: return null to null
+        return try {
+            val prefs = ctx.getSharedPreferences("sonokit_apple_keys", Context.MODE_PRIVATE)
+            val airPodsAddresses = _scannedDevices.value
+                .filter { it.deviceType == DeviceType.AIRPODS4 }
+                .map { it.address }
+            var irk: ByteArray? = null
+            var encKey: ByteArray? = null
+            for (addr in airPodsAddresses) {
+                if (irk == null) {
+                    prefs.getString("irk_$addr", null)?.let { b64 ->
+                        irk = runCatching { Base64.decode(b64, Base64.NO_WRAP) }.getOrNull()
+                    }
+                }
+                if (encKey == null) {
+                    prefs.getString("enc_key_$addr", null)?.let { b64 ->
+                        encKey = runCatching { Base64.decode(b64, Base64.NO_WRAP) }.getOrNull()
+                    }
+                }
+            }
+            if (irk == null) {
+                prefs.getString("latest_irk", null)?.let { b64 ->
+                    irk = runCatching { Base64.decode(b64, Base64.NO_WRAP) }.getOrNull()
+                }
+            }
+            if (encKey == null) {
+                prefs.getString("latest_enc_key", null)?.let { b64 ->
+                    encKey = runCatching { Base64.decode(b64, Base64.NO_WRAP) }.getOrNull()
+                }
+            }
+            irk to encKey
+        } catch (_: Throwable) {
+            null to null
+        }
+    }
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -120,12 +297,188 @@ class AudioDeviceScanner(
     fun startScan() {
         _isScanning.value = true
         registerReceivers()
+        bindBluetoothProfiles()
+        startBleScan()
         refreshDevices()
+    }
+
+    fun hasRealBluetoothContext(): Boolean = context != null && actualBluetoothAdapter != null
+
+    @SuppressLint("MissingPermission")
+    fun isDeviceConnectedAtOsLevel(address: String): Boolean {
+        updateConnectedProfileAddresses()
+        if (connectedProfileAddresses.any { it.equals(address, ignoreCase = true) }) {
+            return true
+        }
+        val activeBtOutput = actualAudioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.any { audioInfo ->
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                audioInfo.address.equals(address, ignoreCase = true)
+        } == true
+        if (activeBtOutput) return true
+
+        val ctx = context ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return false
+
+        val bondedMatch = try {
+            actualBluetoothAdapter?.bondedDevices?.firstOrNull {
+                it.address.equals(address, ignoreCase = true)
+            }
+        } catch (_: Throwable) {
+            null
+        } ?: return false
+
+        return isBtDeviceOsConnected(bondedMatch)
+    }
+
+    private fun isBtDeviceOsConnected(btDevice: BluetoothDevice): Boolean {
+        return try {
+            (btDevice.javaClass.getMethod("isConnected").invoke(btDevice) as? Boolean) == true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun connectBluetoothProfile(address: String): Boolean {
+        val ctx = context ?: return false
+        val adapter = actualBluetoothAdapter ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return false
+
+        val target = try {
+            adapter.bondedDevices?.firstOrNull { it.address.equals(address, ignoreCase = true) }
+        } catch (_: Throwable) {
+            null
+        } ?: return false
+
+        HiddenApiInit.ensureBluetoothExempted()
+
+        var requested = false
+        try {
+            a2dpProxy?.let { proxy ->
+                val connectMethod = proxy.javaClass.getMethod("connect", BluetoothDevice::class.java)
+                val ok = (connectMethod.invoke(proxy, target) as? Boolean) == true
+                if (ok) requested = true
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "A2DP connect reflection failed for $address: ${e.message}")
+        }
+
+        try {
+            headsetProxy?.let { proxy ->
+                val connectMethod = proxy.javaClass.getMethod("connect", BluetoothDevice::class.java)
+                val ok = (connectMethod.invoke(proxy, target) as? Boolean) == true
+                if (ok) requested = true
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Headset connect reflection failed for $address: ${e.message}")
+        }
+
+        refreshDevices()
+        return requested
     }
 
     fun stopScan() {
         _isScanning.value = false
+        stopBleScan()
         unregisterReceivers()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun bindBluetoothProfiles() {
+        val ctx = context ?: return
+        val adapter = actualBluetoothAdapter ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            if (a2dpProxy == null) adapter.getProfileProxy(ctx, profileListener, BluetoothProfile.A2DP)
+            if (headsetProxy == null) adapter.getProfileProxy(ctx, profileListener, BluetoothProfile.HEADSET)
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to bind Bluetooth profile proxies: ${e.message}")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun updateConnectedProfileAddresses() {
+        val ctx = context ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val updated = mutableSetOf<String>()
+        try {
+            a2dpProxy?.connectedDevices?.forEach { dev -> dev.address?.let(updated::add) }
+            headsetProxy?.connectedDevices?.forEach { dev -> dev.address?.let(updated::add) }
+        } catch (_: Exception) {
+        }
+        connectedProfileAddresses.clear()
+        connectedProfileAddresses.addAll(updated)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun ensureBleScanActive() {
+        val adapter = actualBluetoothAdapter ?: return
+        if (!adapter.isEnabled) {
+            isBleScanning = false
+            return
+        }
+        if (!isBleScanning && (_isScanning.value || isReceiverRegistered)) {
+            startBleScan()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startBleScan() {
+        val ctx = context ?: return
+        if (isBleScanning) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val adapter = actualBluetoothAdapter ?: return
+        if (!adapter.isEnabled) return
+        val scanner = adapter.bluetoothLeScanner ?: return
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    setMatchMode(ScanSettings.MATCH_MODE_AGGRESSIVE)
+                }
+            }
+            .build()
+        val filter = ScanFilter.Builder()
+            .setManufacturerData(
+                0x004C,
+                byteArrayOf(),
+                byteArrayOf()
+            )
+            .build()
+        try {
+            scanner.startScan(listOf(filter), settings, bleScanCallback)
+            activeBleScanner = scanner
+            isBleScanning = true
+        } catch (e: Exception) {
+            Log.w(TAG, "Filtered BLE scan failed, retrying unfiltered: ${e.message}")
+            try {
+                scanner.startScan(null, settings, bleScanCallback)
+                activeBleScanner = scanner
+                isBleScanning = true
+            } catch (fallbackErr: Exception) {
+                Log.w(TAG, "Unable to start BLE beacon scan: ${fallbackErr.message}")
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopBleScan() {
+        if (!isBleScanning) return
+        try {
+            activeBleScanner?.stopScan(bleScanCallback)
+        } catch (_: Exception) {
+        }
+        isBleScanning = false
     }
 
     @SuppressLint("MissingPermission")
@@ -193,6 +546,8 @@ class AudioDeviceScanner(
                 addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
                 addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+                addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
                 addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
                 addAction(BluetoothInspector.EXTRA_BATTERY_LEVEL_KEY)
                 addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
@@ -237,6 +592,7 @@ class AudioDeviceScanner(
 
     @SuppressLint("MissingPermission")
     fun refreshDevices() {
+        ensureBleScanActive()
         val deviceList = mutableListOf<AudioDeviceMetadata>()
 
         // 1. Inspect Wired Audio Devices via AudioManager
@@ -259,16 +615,90 @@ class AudioDeviceScanner(
             }
         }
 
-        // 2. Inspect Paired/Bonded Bluetooth Devices
+        // 2. Inspect actively connected AudioManager Bluetooth outputs (addresses on API 28+)
+        val activeOutputAddresses = mutableSetOf<String>()
+        val activeOutputNames = mutableSetOf<String>()
+        actualAudioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { audioInfo ->
+            val isBt = audioInfo.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                audioInfo.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (audioInfo.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        audioInfo.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            if (isBt) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && audioInfo.address.isNotBlank()) {
+                    activeOutputAddresses.add(audioInfo.address.uppercase())
+                }
+                audioInfo.productName?.toString()?.takeIf { it.isNotBlank() }?.let {
+                    activeOutputNames.add(it.uppercase())
+                }
+            }
+        }
+        updateConnectedProfileAddresses()
+
+        // 3. Inspect Paired/Bonded Bluetooth Devices with real connection checks
         try {
             actualBluetoothAdapter?.bondedDevices?.forEach { btDevice ->
                 val name = try { btDevice.name ?: "Bluetooth Audio" } catch (_: SecurityException) { "Bluetooth Audio" }
                 val address = try { btDevice.address ?: "00:11:22:33:44:55" } catch (_: SecurityException) { "00:11:22:33:44:55" }
-                val devType = BluetoothInspector.inferDeviceType(name, address)
-                val codec = BluetoothInspector.determineCodec(deviceName = name, deviceType = devType)
+                val hasAppleAapUuid = try {
+                    btDevice.uuids?.any {
+                        it.uuid.toString().equals("74ec2172-0bad-4d01-8f77-997b2be0722a", ignoreCase = true)
+                    } == true
+                } catch (_: Throwable) {
+                    false
+                }
+                val devType = if (hasAppleAapUuid) {
+                    DeviceType.AIRPODS4
+                } else {
+                    BluetoothInspector.inferDeviceType(name, address)
+                }
 
-                // Preserve existing state (RSSI, battery, etc.) if already known
-                val existing = _scannedDevices.value.find { it.address == address }
+                val realCodecTypeInt: Int? = try {
+                    a2dpProxy?.let { proxy ->
+                        HiddenApiInit.ensureBluetoothExempted()
+                        val getCodecStatus = proxy.javaClass.getMethod("getCodecStatus", BluetoothDevice::class.java)
+                        val codecStatus = getCodecStatus.invoke(proxy, btDevice)
+                        val codecConfig = codecStatus?.javaClass?.getMethod("getCodecConfig")?.invoke(codecStatus)
+                        codecConfig?.javaClass?.getMethod("getCodecType")?.invoke(codecConfig) as? Int
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+                val codec = BluetoothInspector.determineCodec(
+                    codecConfigValue = realCodecTypeInt,
+                    deviceName = name,
+                    deviceType = devType
+                )
+
+                val isActivelyConnected = connectedProfileAddresses.any { it.equals(address, ignoreCase = true) } ||
+                    activeOutputAddresses.contains(address.uppercase()) ||
+                    activeOutputNames.contains(name.uppercase()) ||
+                    isBtDeviceOsConnected(btDevice)
+                val existing = _scannedDevices.value.find { it.address.equals(address, ignoreCase = true) }
+
+                val effectiveCodec = if (realCodecTypeInt != null) {
+                    codec
+                } else {
+                    existing?.activeCodec?.takeIf { it != CodecType.UNKNOWN } ?: codec
+                }
+
+                val osBatteryLevel = try {
+                    (btDevice.javaClass.getMethod("getBatteryLevel").invoke(btDevice) as? Int)
+                        ?.takeIf { it in 0..100 }
+                } catch (_: Throwable) {
+                    null
+                }
+                val existingBattery = existing?.batteryState
+                val batteryState = when {
+                    existingBattery != null && (
+                        existingBattery.leftEarbud != null ||
+                            existingBattery.rightEarbud != null ||
+                            existingBattery.case != null ||
+                            existingBattery.singleBattery != null
+                        ) -> existingBattery
+                    osBatteryLevel != null -> BatteryState(singleBattery = osBatteryLevel)
+                    else -> BatteryState()
+                }
 
                 deviceList.add(
                     AudioDeviceMetadata(
@@ -276,10 +706,10 @@ class AudioDeviceScanner(
                         name = name,
                         address = address,
                         deviceType = devType,
-                        connectionState = existing?.connectionState ?: ConnectionState.CONNECTED,
-                        rssi = existing?.rssi ?: -65,
-                        activeCodec = existing?.activeCodec ?: codec,
-                        batteryState = existing?.batteryState ?: BatteryState(singleBattery = 85),
+                        connectionState = if (isActivelyConnected) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED,
+                        rssi = existing?.rssi,
+                        activeCodec = effectiveCodec,
+                        batteryState = batteryState,
                         isWired = false,
                         isCompanionAssociated = isCompanionAssociated(address)
                     )
@@ -291,10 +721,43 @@ class AudioDeviceScanner(
             Log.w(TAG, "Error fetching bonded bluetooth devices: ${e.message}")
         }
 
-        // Merge manually injected/persisted devices if any
-        val existingAddresses = deviceList.map { it.address }.toSet()
+        // Merge manually injected/persisted devices or AudioManager-active BT devices not in bonded list
+        val existingAddresses = deviceList.map { it.address.uppercase() }.toSet()
+        actualAudioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { audioInfo ->
+            val isBt = audioInfo.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                audioInfo.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (audioInfo.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        audioInfo.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+            if (isBt) {
+                val productName = audioInfo.productName?.toString()?.takeIf { it.isNotBlank() } ?: "Bluetooth Audio"
+                val addr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && audioInfo.address.isNotBlank()) {
+                    audioInfo.address
+                } else {
+                    "bt_out_${productName.hashCode()}"
+                }
+                if (!existingAddresses.contains(addr.uppercase()) &&
+                    deviceList.none { it.name.equals(productName, ignoreCase = true) }
+                ) {
+                    val devType = BluetoothInspector.inferDeviceType(productName, addr)
+                    val codec = BluetoothInspector.determineCodec(deviceName = productName, deviceType = devType)
+                    deviceList.add(
+                        AudioDeviceMetadata(
+                            id = addr,
+                            name = productName,
+                            address = addr,
+                            deviceType = devType,
+                            connectionState = ConnectionState.CONNECTED,
+                            activeCodec = codec
+                        )
+                    )
+                }
+            }
+        }
+
+        val currentAddresses = deviceList.map { it.address }.toSet()
         _scannedDevices.value.forEach { existing ->
-            if (!existingAddresses.contains(existing.address)) {
+            if (!currentAddresses.contains(existing.address)) {
                 deviceList.add(existing)
             }
         }
@@ -330,7 +793,15 @@ class AudioDeviceScanner(
             ?: try { intent.getStringExtra("name") } catch (_: Exception) { null }
         val address = try { device?.address } catch (_: SecurityException) { null }
             ?: try { intent.getStringExtra("address") } catch (_: Exception) { null }
-        val state = try { intent.getIntExtra("state", -1) } catch (_: Exception) { -1 }
+        val state = try {
+            if (action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            } else {
+                intent.getIntExtra("state", -1)
+            }
+        } catch (_: Exception) {
+            -1
+        }
         val battery = try { intent.getIntExtra(BluetoothInspector.EXTRA_BATTERY_LEVEL_KEY, -1) } catch (_: Exception) { -1 }
 
         processBroadcastEvent(
@@ -411,6 +882,38 @@ class AudioDeviceScanner(
 
                 if (address.isNotEmpty()) {
                     updateDeviceConnectionState(address, ConnectionState.DISCONNECTED)
+                }
+            }
+
+            BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+            BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> {
+                refreshDevices()
+            }
+
+            BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                when (event.state) {
+                    BluetoothAdapter.STATE_ON -> {
+                        isBleScanning = false
+                        bindBluetoothProfiles()
+                        startBleScan()
+                        refreshDevices()
+                    }
+                    BluetoothAdapter.STATE_OFF,
+                    BluetoothAdapter.STATE_TURNING_OFF -> {
+                        stopBleScan()
+                        _scannedDevices.update { list ->
+                            list.map { dev ->
+                                if (!dev.isWired && dev.connectionState == ConnectionState.CONNECTED) {
+                                    dev.copy(connectionState = ConnectionState.DISCONNECTED)
+                                } else dev
+                            }
+                        }
+                        if (_activeRoutingDevice.value?.isWired == false) {
+                            _activeRoutingDevice.value = _scannedDevices.value.firstOrNull {
+                                it.connectionState == ConnectionState.CONNECTED
+                            }
+                        }
+                    }
                 }
             }
 
@@ -498,6 +1001,20 @@ class AudioDeviceScanner(
             list.map { dev ->
                 if (dev.address == address) dev.copy(batteryState = batteryState) else dev
             }
+        }
+    }
+
+    fun updateDeviceName(address: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        _scannedDevices.update { list ->
+            list.map { dev ->
+                if (dev.address == address) dev.copy(name = trimmed) else dev
+            }
+        }
+        val active = _activeRoutingDevice.value
+        if (active != null && active.address == address) {
+            _activeRoutingDevice.value = active.copy(name = trimmed)
         }
     }
 }

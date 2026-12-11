@@ -1,5 +1,6 @@
 package com.android.sonokit.ui.dashboard
 
+import com.android.sonokit.network.ConnectionState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.android.sonokit.data.db.EqPresetEntity
-import com.android.sonokit.driver.ConnectionState
 import com.android.sonokit.driver.DeviceType
 import com.android.sonokit.scanner.AudioDeviceMetadata
 import com.android.sonokit.ui.SonoKitUiState
@@ -95,7 +95,7 @@ fun DashboardListPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Audio Devices",
+                    text = "Configured Devices",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -125,7 +125,7 @@ fun DashboardListPane(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
-                                checked = uiState.selectedDeviceAddresses.size == uiState.discoveredDevices.size && uiState.discoveredDevices.isNotEmpty(),
+                                checked = uiState.selectedDeviceAddresses.size == uiState.configuredDevices.size && uiState.configuredDevices.isNotEmpty(),
                                 onCheckedChange = { checked ->
                                     if (checked) onSelectAllDevices() else onClearDeviceSelection()
                                 }
@@ -192,8 +192,8 @@ fun DashboardListPane(
                 }
             }
 
-            // List of Devices / Empty State Card
-            if (uiState.discoveredDevices.isEmpty()) {
+            // List of Configured Devices / Empty State Card
+            if (uiState.configuredDevices.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -221,14 +221,14 @@ fun DashboardListPane(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                text = "No Connected Audio Devices. Tap + to pair or discover devices",
+                                text = "No Configured Devices",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Tap the + button below to scan for Bluetooth/Wired devices.",
+                                text = "Tap + to select a brand, choose your connected device, adjust settings, and tap Save.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -240,7 +240,7 @@ fun DashboardListPane(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(uiState.discoveredDevices, key = { it.address }) { device ->
+                    items(uiState.configuredDevices, key = { it.address }) { device ->
                         val isSelected = uiState.selectedDeviceAddresses.contains(device.address)
                         val isCurrentDevice = uiState.selectedDeviceAddress == device.address
 

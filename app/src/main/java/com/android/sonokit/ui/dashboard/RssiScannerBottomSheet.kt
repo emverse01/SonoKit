@@ -1,5 +1,6 @@
 package com.android.sonokit.ui.dashboard
 
+import com.android.sonokit.network.ConnectionState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +42,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.android.sonokit.driver.ConnectionState
 import com.android.sonokit.driver.DeviceType
 import com.android.sonokit.scanner.AudioDeviceMetadata
 
